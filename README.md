@@ -1,13 +1,46 @@
 # AI Ops Agent
 
-A small FastAPI service that receives error webhooks, asks Claude to triage
+A small FastAPI service that receives error webhooks, asks Gemini to triage
 them, and either logs a simulated auto-remediation or opens a Jira issue for
 human follow-up.
+
+## Deployment
+
+Deployed on Google Cloud Run:
+
+```
+https://ai-ops-agent-782832017622.us-central1.run.app
+```
+
+## Architecture
+
+```mermaid
+flowchart LR
+    A[Alert source\ne.g. GitHub Actions, Datadog] -->|POST /webhook| B[FastAPI app\nCloud Run container]
+    B --> C[Gemini API\ngemini-flash-latest]
+    C -->|can_auto_resolve = true| D[Log simulated\nremediation]
+    C -->|can_auto_resolve = false| E[Jira Cloud REST API v3]
+    E --> F[(Jira project)]
+    B -.->|GET /health| B
+```
+
+## Production integration
+
+The `notifications.yml` GitHub Actions workflow in the
+[`stashly-android`](https://github.com/elia1993/stashly-android) repo reports
+its own failures to this agent: a step conditioned on `if: failure()` POSTs
+`{service, error_message, severity, source}` to this service's `/webhook`
+endpoint, with the workflow name, run ID, and job details in
+`error_message`. This has been verified end-to-end against the live
+deployment — including a deliberately triggered failure — with Gemini
+escalating the alert and the agent opening real Jira issues (e.g. `KAN-3`,
+`KAN-4`) in response.
 
 ## How it works
 
 1. `POST /webhook` receives `{service, error_message, severity, source}`.
-2. The alert is sent to the Claude API, which returns a structured analysis:
+2. The alert is sent to the Gemini API (`gemini-flash-latest`, Google's
+   free-tier flash model alias), which returns a structured analysis:
    - `can_auto_resolve` — whether the issue is safe to auto-resolve
    - `summary` — a concise description of the problem
    - `suggested_action` — the recommended remediation or escalation step
@@ -15,7 +48,7 @@ human follow-up.
 3. If `can_auto_resolve` is true, a simulated remediation action is logged
    (no real remediation is performed).
 4. Otherwise, a Jira issue is created via the Jira Cloud REST API, with the
-   error details and Claude's analysis in the description.
+   error details and Gemini's analysis in the description.
 5. `GET /health` returns a basic liveness check.
 
 ## Setup
@@ -32,7 +65,7 @@ cp .env.example .env
 
 | Variable | Description |
 | --- | --- |
-| `ANTHROPIC_API_KEY` | Claude API key |
+| `GEMINI_API_KEY` | Google Gemini API key ([create one here](https://aistudio.google.com/apikey), free tier) |
 | `JIRA_API_TOKEN` | Jira API token ([create one here](https://id.atlassian.com/manage-profile/security/api-tokens)) |
 | `JIRA_EMAIL` | Email address associated with the Jira API token |
 | `JIRA_DOMAIN` | Your Jira Cloud domain, e.g. `your-domain.atlassian.net` |
@@ -78,7 +111,7 @@ Escalated response:
 {
   "status": "escalated",
   "analysis": { "...": "..." },
-  "jira_issue_key": "OPS-123"
+  "jira_issue_key": "KAN-123"
 }
 ```
 
