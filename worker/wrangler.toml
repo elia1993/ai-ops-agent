@@ -11,16 +11,18 @@ GEMINI_MODEL = "gemini-flash-latest"
 NEW_RELIC_ACCOUNT_ID = "8797184"
 NEW_RELIC_GRAPHQL_URL = "https://api.eu.newrelic.com/graphql"
 NEW_RELIC_LOG_URL = "https://log-api.eu.newrelic.com/log/v1"
+JIRA_DOMAIN = "stashlyapp.atlassian.net"
+JIRA_PROJECT_KEY = "KAN"
 JIRA_ISSUE_TYPE = "Task"
 GITHUB_ISSUES = "false"
 AUTO_RESOLVE_MAX_SEVERITY = "3"
 AUTO_RESOLVE_MIN_CONFIDENCE = "0.8"
 DEDUP_MINUTES = "60"
 
-# Created with `wrangler kv namespace create DEDUP`; paste the id here.
-# [[kv_namespaces]]
-# binding = "DEDUP"
-# id = "<id>"
+# Dedup store, created with `wrangler kv namespace create DEDUP`
+[[kv_namespaces]]
+binding = "DEDUP"
+id = "a7a653545837483d82dda12be3943fb1"
 
 [observability]
 enabled = true
