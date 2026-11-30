@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Sends a realistic test alert to the agent and prints its decision.
-# Usage: scripts/demo_incident.sh [AGENT_URL]   (WEBHOOK_TOKEN from env if set)
+# Sends a realistic New Relic-style alert to the agent and prints the full
+# investigation (?wait=1). Usage: scripts/demo_incident.sh [AGENT_URL]
+# Reads WEBHOOK_TOKEN from the environment if the agent requires it.
 set -euo pipefail
-URL="${1:-http://localhost:8000}"
-curl -sS -X POST "$URL/webhook/newrelic" \
+URL="${1:-http://127.0.0.1:8787}"
+curl -sS -X POST "$URL/webhook/newrelic?wait=1" \
   -H "Content-Type: application/json" \
   ${WEBHOOK_TOKEN:+-H "X-Webhook-Token: $WEBHOOK_TOKEN"} \
   -d "{
@@ -13,4 +14,5 @@ curl -sS -X POST "$URL/webhook/newrelic" \
     \"priority\": \"CRITICAL\",
     \"issuePageUrl\": \"https://one.eu.newrelic.com/alerts\",
     \"createdAt\": $(date +%s)000
-  }" | python3 -m json.tool
+  }"
+echo

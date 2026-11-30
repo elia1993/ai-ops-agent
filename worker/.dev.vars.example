@@ -1,0 +1,11 @@
+# Copy to .dev.vars for `npm run dev` (git-ignored). In production set each
+# one with: npx wrangler secret put NAME
+GEMINI_API_KEY=
+NEW_RELIC_USER_KEY=
+NEW_RELIC_LICENSE_KEY=
+GITHUB_TOKEN=
+JIRA_DOMAIN=your-domain.atlassian.net
+JIRA_EMAIL=
+JIRA_API_TOKEN=
+JIRA_PROJECT_KEY=KAN
+WEBHOOK_TOKEN=

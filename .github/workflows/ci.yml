@@ -9,19 +9,39 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  worker:
+    name: Agent (Cloudflare Worker)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - run: npm ci
+      - name: Type check
+        run: npx tsc --noEmit
+      - name: Tests
+        run: npx vitest run
+      - name: Bundle (dry-run deploy)
+        run: npx wrangler deploy --dry-run --outdir dist
+
+  tools:
+    name: Alert rules + dashboards (Python)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-          cache: pip
-          cache-dependency-path: requirements-dev.txt
-      - run: pip install -r requirements-dev.txt
+      - run: pip install -r requirements-tools.txt
       - name: Lint
-        run: ruff check agent tests && ruff format --check agent tests
+        run: ruff check newrelic grafana tests && ruff format --check newrelic grafana tests
       - name: Tests
         run: pytest
-      - name: Docker build
-        run: docker build -t ai-ops-agent:ci .
+      - name: Dashboard JSON is up to date
+        run: python grafana/build_dashboard.py && git diff --exit-code grafana/stashly-overview.json

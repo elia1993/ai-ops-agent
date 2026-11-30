@@ -12,7 +12,7 @@ Read the code alongside this; every answer points at a file.
 > "I run a real product, Stashly: an Android app and website for tracking what's at home before it
 > expires. I built the observability and incident side around it. The website and a scheduled
 > GitHub Actions job send structured telemetry to New Relic; alert conditions are defined as code;
-> Grafana shows the dashboards. When an alert fires, an AI agent I built on Cloud Run investigates
+> Grafana shows the dashboards. When an alert fires, an AI agent I built on Cloudflare Workers investigates
 > it like an on-call engineer: it pulls the relevant logs with NRQL and the recent commits from
 > GitHub, asks Gemini for a root cause in a strict JSON schema, and then **code**, not the model,
 > decides whether it can auto-resolve. Everything else becomes a Jira ticket with the evidence."
@@ -45,7 +45,7 @@ Alert job (GH Actions) ───┼──► New Relic Logs ──► alert cond
                                                           own telemetry ◄───────┘
 ```
 
-Point at files as you go: `agent/pipeline.py` is the whole flow in ~60 lines.
+Point at files as you go: `worker/src/pipeline.ts` is the whole flow in ~60 lines.
 
 ---
 
@@ -57,33 +57,34 @@ Point at files as you go: `agent/pipeline.py` is the whole flow in ~60 lines.
 That was version 1 of this agent. With one error string the model guesses. With evidence (error
 counts by kind, recent run summaries, the last commits) it can say "timeouts started after commit
 X, 80 % of answers used the fallback" and cite what it used (`evidence_used`). See
-`agent/evidence/`.
+`worker/src/evidence/`.
 
 **How do you stop the AI from doing something dangerous?**
-The model only *recommends* (`can_auto_resolve`). `agent/policy.py` decides: auto-resolve requires
+The model only *recommends* (`can_auto_resolve`). `worker/src/policy.ts` decides: auto-resolve requires
 low reported severity, `severity_score ≤ 3`, `confidence ≥ 0.8`, and no mention of
 security/data loss/outage. Those thresholds are configuration and covered by tests
-(`tests/test_policy.py`). And "auto-resolve" today only records a decision. It never runs
+(`worker/test/policy.test.ts`). And "auto-resolve" today only records a decision. It never runs
 remediation.
 
 **Why structured output?**
-The result drives code paths. A JSON schema in the request (`responseSchema`) plus Pydantic
-validation means the agent never parses prose; out-of-range numbers are clamped
-(`agent/analyzer.py`).
+The result drives code paths. A JSON schema in the request (`responseSchema`) plus validation
+(`toAnalysis`) means the agent never parses prose; out-of-range numbers are clamped
+(`worker/src/analyzer.ts`).
 
 **Why REST calls instead of SDKs?**
-Each integration is one `httpx` request: easy to read, easy to fake in tests, smaller image. I hit
-a concrete case: the Google SDK pulled a dependency with no build for my machine; the REST call
-had none of that.
+Each integration is one `fetch` call: easy to read, easy to fake in tests, and the whole agent
+bundles to ~20 KB. I hit a concrete case: the Google SDK pulled a dependency with no build for my
+machine; the REST call had none of that.
 
 **How do you avoid duplicate tickets?**
-`agent/dedup.py`: same New Relic `issueId` (or service + condition) within a window → `duplicate`.
-In memory, so I pinned Cloud Run to one instance; scaling out would move it to Firestore/Redis.
+`worker/src/dedup.ts`: same New Relic `issueId` (or service + condition) within a window →
+`duplicate`, stored in Cloudflare KV with a TTL. KV is eventually consistent, so for strict
+once-only I'd use a Durable Object.
 
 **What happens if New Relic or GitHub is down during an investigation?**
 Each collector catches its own failure and records "query failed", and the investigation
-continues. Missing integrations are reported in `skipped`. If Gemini itself fails, the webhook
-returns 502 and New Relic retries.
+continues. Missing integrations are reported in `skipped`. If Gemini itself fails, the failure is
+logged and visible in the agent's telemetry; nothing half-written.
 
 ### Observability
 
@@ -106,16 +107,23 @@ configured. Tested in `functions/api/telemetry.test.ts` (Stashly repo).
 No emails, names, item names or tokens anywhere: only event names, counts, timings and error
 kinds. The privacy rule is enforced in code, not by convention.
 
+**Why Cloudflare Workers?**
+v2 ran on Cloud Run, which requires billing to be enabled on the project. Workers are free with no
+card, always on with no cold start, and sit next to the website. Investigations take seconds
+(Gemini), so the Worker answers New Relic with 202 at once and finishes in `ctx.waitUntil`. The
+move meant rewriting Python → TypeScript; the design and tests carried over one-to-one.
+
 ### Delivery
 
 **How is it tested?**
-Offline unit tests: every HTTP call (Gemini, NerdGraph, GitHub, Jira) is faked, including an NRQL
-injection attempt, webhook auth, dedup timing and the alert-rule definitions. CI runs lint,
-tests and a Docker build on every PR (`.github/workflows/ci.yml`).
+Offline tests: every `fetch` (Gemini, NerdGraph, GitHub, Jira) is faked, including an NRQL
+injection attempt, a failing query, the full end-to-end flow with dedup, webhook auth and the
+alert-rule definitions. CI runs type checks, tests, a Worker bundle and the Python tools on every PR
+(`.github/workflows/ci.yml`).
 
 **How is it deployed?**
-Merging to main triggers `deploy.yml` after CI passes: Workload Identity Federation (no
-long-lived key in GitHub), `gcloud run deploy --source`, then a `/health` smoke test.
+Merging to main triggers `deploy.yml` after CI passes: `wrangler deploy` to Cloudflare Workers,
+then a `/health` smoke test. Runtime secrets live in Cloudflare, not GitHub; rollback is one command.
 
 **Why are alerts and dashboards in code?**
 Reviewed in PRs, reproducible in a new account, and the names follow a convention
@@ -124,7 +132,7 @@ Reviewed in PRs, reproducible in a new account, and the names follow a conventio
 ### Judgement
 
 **What would you change at 100× the traffic?**
-Queue the webhook (Pub/Sub / Cloud Tasks) and investigate asynchronously; shared dedup store;
+Move investigations onto Cloudflare Queues (retries, backpressure); a Durable Object for dedup;
 metrics instead of logs for counters; sample website events; an evaluation set of past incidents
 to measure prompt/model changes before shipping them.
 
@@ -150,7 +158,7 @@ Auto-resolve only records a decision; there is no safe remediation yet. And the 
 | AI fallback before / after | hung 60+ s, never fell back / lighter model answers, main model is backup after 25 s |
 | Alert conditions | 5 (2 critical web, 1 warning web, 2 job incl. loss of signal) |
 | Dashboard panels | 10 |
-| Cost | $0: Cloud Run, New Relic, Grafana Cloud, Gemini free tiers |
+| Cost | $0, no card: Cloudflare Workers + KV, New Relic, Grafana Cloud, Gemini free tiers |
 
 ---
 
@@ -160,5 +168,5 @@ Be accurate and confident: *"I designed and run this system, and I built it with
 agent (Claude Code): I defined the architecture, made the decisions in the table above, reviewed
 and tested the changes, and debugged the production issues."* Using an AI agent effectively is a
 skill interviewers ask about now; owning the design and being able to explain every file is what
-makes the claim credible. Know `agent/pipeline.py`, `agent/policy.py` and `newrelic/alerts.py`
+makes the claim credible. Know `worker/src/pipeline.ts`, `worker/src/policy.ts` and `newrelic/alerts.py`
 well enough to change them live.

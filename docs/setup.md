@@ -1,6 +1,7 @@
 # Setup
 
-Every integration is optional; `/health` shows which are active.
+Every integration is optional; `/health` shows which are active. Agent secrets are set with
+`npx wrangler secret put NAME` inside `worker/` (see [deploy.md](deploy.md)).
 
 ## 1. New Relic (EU)
 
@@ -9,9 +10,9 @@ Every integration is optional; `/health` shows which are active.
     (or `gh secret set NEW_RELIC_LICENSE_KEY --repo elia1993/stashly-android`).
   - Cloudflare → Workers & Pages → `stashly-web` → Settings → Variables and Secrets →
     add **secret** `NEW_RELIC_LICENSE_KEY` (Production), then redeploy.
-  - Agent: Cloud Run env `NEW_RELIC_LICENSE_KEY` (its own triage telemetry).
+  - Agent: `npx wrangler secret put NEW_RELIC_LICENSE_KEY` (its own triage telemetry).
 - **User key** (query): API keys → Create a key → type **User** → name `ai-ops-agent`.
-  - Agent: Cloud Run env `NEW_RELIC_USER_KEY` and `NEW_RELIC_ACCOUNT_ID=8797184`.
+  - Agent: `npx wrangler secret put NEW_RELIC_USER_KEY` (`NEW_RELIC_ACCOUNT_ID` is already in `wrangler.toml`).
   - Alert rules: run `newrelic/alerts.py` locally with it (below).
 
 ## 2. Alert rules
@@ -19,7 +20,7 @@ Every integration is optional; `/health` shows which are active.
 ```bash
 export NEW_RELIC_USER_KEY=...  NEW_RELIC_ACCOUNT_ID=8797184
 python newrelic/alerts.py --dry-run          # shows what would be created
-AGENT_URL=https://<cloud-run-url> WEBHOOK_TOKEN=<same as the agent> python newrelic/alerts.py
+AGENT_URL=https://ai-ops-agent.<subdomain>.workers.dev WEBHOOK_TOKEN=<same as the agent> python newrelic/alerts.py
 ```
 
 ## 3. Grafana
@@ -33,7 +34,7 @@ AGENT_URL=https://<cloud-run-url> WEBHOOK_TOKEN=<same as the agent> python newre
 
 ## 4. Gemini
 
-Create a free key at https://aistudio.google.com/apikey → Cloud Run env `GEMINI_API_KEY`.
+Create a free key at https://aistudio.google.com/apikey → `npx wrangler secret put GEMINI_API_KEY`.
 
 ## 5. GitHub (evidence + optional issues)
 

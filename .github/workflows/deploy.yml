@@ -1,9 +1,9 @@
-name: Deploy to Cloud Run
+name: Deploy to Cloudflare Workers
 
-# Deploys main after CI passes. Authentication uses Workload Identity
-# Federation (no long-lived service-account key in GitHub). Configure the
-# repository variables listed in docs/deploy.md once, then every merge
-# to main ships automatically.
+# Deploys main after CI passes. Needs the repository secret
+# CLOUDFLARE_API_TOKEN (template "Edit Cloudflare Workers") and the
+# variable CLOUDFLARE_ACCOUNT_ID. Runtime secrets live in Cloudflare
+# (wrangler secret put), not in GitHub.
 on:
   workflow_run:
     workflows: [CI]
@@ -13,33 +13,25 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
   deploy:
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
-    env:
-      PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
-      REGION: ${{ vars.GCP_REGION || 'us-central1' }}
-      SERVICE: ai-ops-agent
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-      - uses: google-github-actions/auth@v2
+      - uses: actions/setup-node@v4
         with:
-          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.GCP_DEPLOY_SA }}
-      - uses: google-github-actions/setup-gcloud@v2
-      - name: Deploy (build from source with the Dockerfile)
-        run: |
-          gcloud run deploy "$SERVICE" \
-            --project "$PROJECT_ID" --region "$REGION" \
-            --source . --quiet \
-            --max-instances 1 \
-            --update-labels "git-sha=${GITHUB_SHA::7}"
+          node-version: 22
+      - run: npm ci
+        working-directory: worker
+      - name: Deploy
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: worker
       - name: Smoke test
-        run: |
-          URL=$(gcloud run services describe "$SERVICE" --project "$PROJECT_ID" --region "$REGION" --format 'value(status.url)')
-          curl -fsS "$URL/health" | tee /dev/stderr | grep -q '"status":"ok"'
+        run: curl -fsS "${{ vars.AGENT_URL }}/health" | tee /dev/stderr | grep -q '"status": "ok"'
