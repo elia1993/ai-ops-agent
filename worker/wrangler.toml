@@ -7,7 +7,8 @@ compatibility_date = "2026-11-01"
 workers_dev = true
 
 [vars]
-GEMINI_MODEL = "gemini-flash-latest"
+GEMINI_MODEL = "gemini-flash-lite-latest"
+GEMINI_FALLBACK_MODEL = "gemini-flash-latest"
 NEW_RELIC_ACCOUNT_ID = "8797184"
 NEW_RELIC_GRAPHQL_URL = "https://api.eu.newrelic.com/graphql"
 NEW_RELIC_LOG_URL = "https://log-api.eu.newrelic.com/log/v1"

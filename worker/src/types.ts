@@ -4,6 +4,7 @@ export interface Env {
   // AI analysis (Gemini REST API, free tier)
   GEMINI_API_KEY?: string
   GEMINI_MODEL?: string
+  GEMINI_FALLBACK_MODEL?: string
   // Evidence: New Relic (User key, read-only NRQL)
   NEW_RELIC_USER_KEY?: string
   NEW_RELIC_ACCOUNT_ID?: string

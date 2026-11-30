@@ -8,6 +8,7 @@ import type { Env } from './types'
 export interface Settings {
   geminiKey: string
   geminiModel: string
+  geminiFallbackModel: string
   nrUserKey: string
   nrAccountId: string
   nrGraphqlUrl: string
@@ -25,7 +26,8 @@ export interface Settings {
 export function settingsFrom(env: Env): Settings {
   return {
     geminiKey: env.GEMINI_API_KEY ?? '',
-    geminiModel: env.GEMINI_MODEL || 'gemini-flash-latest',
+    geminiModel: env.GEMINI_MODEL || 'gemini-flash-lite-latest',
+    geminiFallbackModel: env.GEMINI_FALLBACK_MODEL || 'gemini-flash-latest',
     nrUserKey: env.NEW_RELIC_USER_KEY ?? '',
     nrAccountId: env.NEW_RELIC_ACCOUNT_ID ?? '',
     nrGraphqlUrl: env.NEW_RELIC_GRAPHQL_URL || 'https://api.eu.newrelic.com/graphql',

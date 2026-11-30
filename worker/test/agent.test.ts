@@ -104,3 +104,32 @@ describe('Jira ticket', () => {
     for (const needle of ['Gemini flash timeouts', '70%', 'confidence too low', 'https://nr/1', 'Recent commits', 'abc123 change']) expect(text).toContain(needle)
   })
 })
+
+describe('Gemini fallback', () => {
+  it('uses the fallback model when the first is overloaded (503)', async () => {
+    const { analyze } = await import('../src/analyzer')
+    const { settings } = await import('./helpers')
+    const calls = mockFetch([
+      ['gemini-flash-lite-latest', () => new Response('{"error":{"message":"high demand"}}', { status: 503 })],
+      ['gemini-flash-latest', () => jsonResponse({ candidates: [{ content: { parts: [{ text: JSON.stringify(GEMINI_ANSWER) }] } }] })],
+    ])
+    const a = await analyze({ service: 's', error_message: 'e', severity: 'low', source: 't' }, [], settings())
+    expect(a.summary).toBe('AI failures spiking')
+    expect(calls.map((c) => c.url.split('/models/')[1].split(':')[0])).toEqual(['gemini-flash-lite-latest', 'gemini-flash-latest'])
+  })
+
+  it('does not retry a non-retryable error (bad key)', async () => {
+    const { analyze } = await import('../src/analyzer')
+    const { settings } = await import('./helpers')
+    const calls = mockFetch([['generativelanguage', () => new Response('{}', { status: 403 })]])
+    await expect(analyze({ service: 's', error_message: 'e', severity: 'low', source: 't' }, [], settings())).rejects.toThrow('HTTP 403')
+    expect(calls).toHaveLength(1)
+  })
+
+  it('treats hangs and overloads as retryable', async () => {
+    const { retryable } = await import('../src/analyzer')
+    expect(retryable(new Error('Gemini m HTTP 503'))).toBe(true)
+    expect(retryable(new DOMException('The operation timed out.', 'TimeoutError'))).toBe(true)
+    expect(retryable(new Error('Gemini m HTTP 400'))).toBe(false)
+  })
+})

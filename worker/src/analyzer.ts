@@ -61,9 +61,14 @@ export function toAnalysis(raw: unknown): Analysis {
   }
 }
 
-export async function analyze(alert: Alert, evidence: EvidenceItem[], s: Settings): Promise<Analysis> {
-  if (!s.geminiKey) throw new Error('GEMINI_API_KEY is not set')
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${s.geminiModel}:generateContent`, {
+/** Per-model time limit: a hung model must never freeze an investigation. */
+export const CALL_TIMEOUT_MS = 25_000
+
+/** Worth trying the next model: overloaded (503), rate limited (429), 5xx, or a hang. */
+export const retryable = (e: unknown) => /HTTP (429|5\d\d)|timed out|TimeoutError|aborted/i.test(String(e))
+
+async function callModel(model: string, alert: Alert, evidence: EvidenceItem[], s: Settings): Promise<Analysis> {
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: 'POST',
     headers: { 'x-goog-api-key': s.geminiKey, 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -71,10 +76,30 @@ export async function analyze(alert: Alert, evidence: EvidenceItem[], s: Setting
       contents: [{ role: 'user', parts: [{ text: buildPrompt(alert, evidence) }] }],
       generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA, temperature: 0.2 },
     }),
+    signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
   })
-  if (!r.ok) throw new Error(`Gemini HTTP ${r.status}`)
+  if (!r.ok) throw new Error(`Gemini ${model} HTTP ${r.status}`)
   const body = (await r.json()) as { candidates?: { content: { parts: { text: string }[] } }[] }
   const text = body.candidates?.[0]?.content.parts[0]?.text
-  if (!text) throw new Error('Gemini returned no answer')
+  if (!text) throw new Error(`Gemini ${model} returned no answer`)
   return toAnalysis(JSON.parse(text))
+}
+
+/**
+ * Tries the fast model first, then the fallback. Measured on this key:
+ * gemini-flash-lite-latest answers in < 1 s, gemini-flash-latest returned
+ * 503 "high demand" after 11 s or hung with no answer.
+ */
+export async function analyze(alert: Alert, evidence: EvidenceItem[], s: Settings): Promise<Analysis> {
+  if (!s.geminiKey) throw new Error('GEMINI_API_KEY is not set')
+  let last: unknown
+  for (const model of [s.geminiModel, s.geminiFallbackModel].filter((m, i, a) => m && a.indexOf(m) === i)) {
+    try {
+      return await callModel(model, alert, evidence, s)
+    } catch (e) {
+      last = e
+      if (!retryable(e)) break
+    }
+  }
+  throw last
 }
