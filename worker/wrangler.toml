@@ -1,0 +1,26 @@
+# Cloudflare Worker for the AI Ops Agent (free plan, no card needed).
+# Secrets (GEMINI_API_KEY, NEW_RELIC_*_KEY, GITHUB_TOKEN, JIRA_API_TOKEN,
+# WEBHOOK_TOKEN, ...) are set with `wrangler secret put NAME`, never here.
+name = "ai-ops-agent"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[vars]
+GEMINI_MODEL = "gemini-flash-latest"
+NEW_RELIC_ACCOUNT_ID = "8797184"
+NEW_RELIC_GRAPHQL_URL = "https://api.eu.newrelic.com/graphql"
+NEW_RELIC_LOG_URL = "https://log-api.eu.newrelic.com/log/v1"
+JIRA_ISSUE_TYPE = "Task"
+GITHUB_ISSUES = "false"
+AUTO_RESOLVE_MAX_SEVERITY = "3"
+AUTO_RESOLVE_MIN_CONFIDENCE = "0.8"
+DEDUP_MINUTES = "60"
+
+# Created with `wrangler kv namespace create DEDUP`; paste the id here.
+# [[kv_namespaces]]
+# binding = "DEDUP"
+# id = "<id>"
+
+[observability]
+enabled = true

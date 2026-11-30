@@ -1,0 +1,425 @@
+{
+  "__inputs": [
+    {
+      "name": "DS_NEWRELIC",
+      "label": "New Relic (Infinity)",
+      "type": "datasource",
+      "pluginId": "yesoreyeram-infinity-datasource"
+    }
+  ],
+  "title": "Stashly \u2013 production overview",
+  "uid": "stashly-overview",
+  "tags": [
+    "stashly",
+    "ai-ops"
+  ],
+  "timezone": "browser",
+  "refresh": "5m",
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "schemaVersion": 39,
+  "templating": {
+    "list": [
+      {
+        "name": "newrelic_account",
+        "type": "constant",
+        "query": "8797184",
+        "hide": 2
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "AI answers vs failures",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "${DS_NEWRELIC}"
+          },
+          "type": "graphql",
+          "source": "url",
+          "parser": "backend",
+          "format": "table",
+          "url": "https://api.eu.newrelic.com/graphql",
+          "url_options": {
+            "method": "POST",
+            "data": "{ actor { account(id: ${newrelic_account}) { nrql(query: \"SELECT filter(count(*), WHERE event = 'ai_reply') AS answers, filter(count(*), WHERE event = 'ai_error') AS failures FROM Log WHERE `service.name` = 'stashly-web' TIMESERIES 1 hour SINCE 7 days ago\") { results } } } }",
+            "body_type": "graphql",
+            "body_graphql_query": "{ actor { account(id: ${newrelic_account}) { nrql(query: \"SELECT filter(count(*), WHERE event = 'ai_reply') AS answers, filter(count(*), WHERE event = 'ai_error') AS failures FROM Log WHERE `service.name` = 'stashly-web' TIMESERIES 1 hour SINCE 7 days ago\") { results } } } }"
+          },
+          "root_selector": "data.actor.account.nrql.results"
+        }
+      ],
+      "description": "NRQL: SELECT filter(count(*), WHERE event = 'ai_reply') AS answers, filter(count(*), WHERE event = 'ai_error') AS failures FROM Log WHERE `service.name` = 'stashly-web' TIMESERIES 1 hour SINCE 7 days ago"
+    },
+    {
+      "id": 2,
+      "title": "AI answer time (avg ms)",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "${DS_NEWRELIC}"
+          },
+          "type": "graphql",
+          "source": "url",
+          "parser": "backend",
+          "format": "table",
+          "url": "https://api.eu.newrelic.com/graphql",
+          "url_options": {
+            "method": "POST",
+            "data": "{ actor { account(id: ${newrelic_account}) { nrql(query: \"SELECT average(ms) AS avg_ms FROM Log WHERE `service.name` = 'stashly-web' AND event = 'ai_reply' FACET feature TIMESERIES 1 hour SINCE 7 days ago\") { results } } } }",
+            "body_type": "graphql",
+            "body_graphql_query": "{ actor { account(id: ${newrelic_account}) { nrql(query: \"SELECT average(ms) AS avg_ms FROM Log WHERE `service.name` = 'stashly-web' AND event = 'ai_reply' FACET feature TIMESERIES 1 hour SINCE 7 days ago\") { results } } } }"
+          },
+          "root_selector": "data.actor.account.nrql.results"
+        }
+      ],
+      "description": "NRQL: SELECT average(ms) AS avg_ms FROM Log WHERE `service.name` = 'stashly-web' AND event = 'ai_reply' FACET feature TIMESERIES 1 hour SINCE 7 days ago"
+    },
+    {
+      "id": 3,
+      "title": "Backup model used (%)",
+      "type": "stat",
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 12,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "${DS_NEWRELIC}"
+          },
+          "type": "graphql",
+          "source": "url",
+          "parser": "backend",
+          "format": "table",
+          "url": "https://api.eu.newrelic.com/graphql",
+          "url_options": {
+            "method": "POST",
+            "data": "{ actor { account(id: ${newrelic_account}) { nrql(query: \"SELECT percentage(count(*), WHERE fallback IS TRUE) AS fallback_pct FROM Log WHERE `service.name` = 'stashly-web' AND event = 'ai_reply' SINCE 7 days ago\") { results } } } }",
+            "body_type": "graphql",
+            "body_graphql_query": "{ actor { account(id: ${newrelic_account}) { nrql(query: \"SELECT percentage(count(*), WHERE fallback IS TRUE) AS fallback_pct FROM Log WHERE `service.name` = 'stashly-web' AND event = 'ai_reply' SINCE 7 days ago\") { results } } } }"
+          },
+          "root_selector": "data.actor.account.nrql.results"
+        }
+      ],
+      "description": "NRQL: SELECT percentage(count(*), WHERE fallback IS TRUE) AS fallback_pct FROM Log WHERE `service.name` = 'stashly-web' AND event = 'ai_reply' SINCE 7 days ago"
+    },
+    {
+      "id": 4,
+      "title": "AI failure kinds",
+      "type": "piechart",
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 18,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "${DS_NEWRELIC}"
+          },
+          "type": "graphql",
+          "source": "url",
+          "parser": "backend",
+          "format": "table",
+          "url": "https://api.eu.newrelic.com/graphql",
+          "url_options": {
+            "method": "POST",
+            "data": "{ actor { account(id: ${newrelic_account}) { nrql(query: \"SELECT count(*) FROM Log WHERE `service.name` = 'stashly-web' AND event = 'ai_error' FACET kind SINCE 7 days ago\") { results } } } }",
+            "body_type": "graphql",
+            "body_graphql_query": "{ actor { account(id: ${newrelic_account}) { nrql(query: \"SELECT count(*) FROM Log WHERE `service.name` = 'stashly-web' AND event = 'ai_error' FACET kind SINCE 7 days ago\") { results } } } }"
+          },
+          "root_selector": "data.actor.account.nrql.results"
+        }
+      ],
+      "description": "NRQL: SELECT count(*) FROM Log WHERE `service.name` = 'stashly-web' AND event = 'ai_error' FACET kind SINCE 7 days ago"
+    },
+    {
+      "id": 5,
+      "title": "Notifications sent per run",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "${DS_NEWRELIC}"
+          },
+          "type": "graphql",
+          "source": "url",
+          "parser": "backend",
+          "format": "table",
+          "url": "https://api.eu.newrelic.com/graphql",
+          "url_options": {
+            "method": "POST",
+            "data": "{ actor { account(id: ${newrelic_account}) { nrql(query: \"SELECT latest(notifications_sent) AS sent, latest(dead_tokens) AS dead_tokens, latest(send_failures) AS failures FROM Log WHERE `service.name` = 'stashly-alert-job' AND event = 'alert_run_summary' TIMESERIES 6 hours SINCE 7 days ago\") { results } } } }",
+            "body_type": "graphql",
+            "body_graphql_query": "{ actor { account(id: ${newrelic_account}) { nrql(query: \"SELECT latest(notifications_sent) AS sent, latest(dead_tokens) AS dead_tokens, latest(send_failures) AS failures FROM Log WHERE `service.name` = 'stashly-alert-job' AND event = 'alert_run_summary' TIMESERIES 6 hours SINCE 7 days ago\") { results } } } }"
+          },
+          "root_selector": "data.actor.account.nrql.results"
+        }
+      ],
+      "description": "NRQL: SELECT latest(notifications_sent) AS sent, latest(dead_tokens) AS dead_tokens, latest(send_failures) AS failures FROM Log WHERE `service.name` = 'stashly-alert-job' AND event = 'alert_run_summary' TIMESERIES 6 hours SINCE 7 days ago"
+    },
+    {
+      "id": 6,
+      "title": "Last alert-job run",
+      "type": "stat",
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 6,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dateTimeFromNow"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "${DS_NEWRELIC}"
+          },
+          "type": "graphql",
+          "source": "url",
+          "parser": "backend",
+          "format": "table",
+          "url": "https://api.eu.newrelic.com/graphql",
+          "url_options": {
+            "method": "POST",
+            "data": "{ actor { account(id: ${newrelic_account}) { nrql(query: \"SELECT latest(timestamp) AS last_run FROM Log WHERE `service.name` = 'stashly-alert-job' AND event = 'alert_run_summary' SINCE 3 days ago\") { results } } } }",
+            "body_type": "graphql",
+            "body_graphql_query": "{ actor { account(id: ${newrelic_account}) { nrql(query: \"SELECT latest(timestamp) AS last_run FROM Log WHERE `service.name` = 'stashly-alert-job' AND event = 'alert_run_summary' SINCE 3 days ago\") { results } } } }"
+          },
+          "root_selector": "data.actor.account.nrql.results"
+        }
+      ],
+      "description": "NRQL: SELECT latest(timestamp) AS last_run FROM Log WHERE `service.name` = 'stashly-alert-job' AND event = 'alert_run_summary' SINCE 3 days ago"
+    },
+    {
+      "id": 7,
+      "title": "Website errors",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 24
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "${DS_NEWRELIC}"
+          },
+          "type": "graphql",
+          "source": "url",
+          "parser": "backend",
+          "format": "table",
+          "url": "https://api.eu.newrelic.com/graphql",
+          "url_options": {
+            "method": "POST",
+            "data": "{ actor { account(id: ${newrelic_account}) { nrql(query: \"SELECT count(*) AS js_errors FROM Log WHERE `service.name` = 'stashly-web' AND event = 'js_error' TIMESERIES 1 hour SINCE 7 days ago\") { results } } } }",
+            "body_type": "graphql",
+            "body_graphql_query": "{ actor { account(id: ${newrelic_account}) { nrql(query: \"SELECT count(*) AS js_errors FROM Log WHERE `service.name` = 'stashly-web' AND event = 'js_error' TIMESERIES 1 hour SINCE 7 days ago\") { results } } } }"
+          },
+          "root_selector": "data.actor.account.nrql.results"
+        }
+      ],
+      "description": "NRQL: SELECT count(*) AS js_errors FROM Log WHERE `service.name` = 'stashly-web' AND event = 'js_error' TIMESERIES 1 hour SINCE 7 days ago"
+    },
+    {
+      "id": 8,
+      "title": "Page views (home-screen app vs browser)",
+      "type": "piechart",
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 18,
+        "y": 24
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "${DS_NEWRELIC}"
+          },
+          "type": "graphql",
+          "source": "url",
+          "parser": "backend",
+          "format": "table",
+          "url": "https://api.eu.newrelic.com/graphql",
+          "url_options": {
+            "method": "POST",
+            "data": "{ actor { account(id: ${newrelic_account}) { nrql(query: \"SELECT count(*) FROM Log WHERE `service.name` = 'stashly-web' AND event = 'page_view' FACET standalone SINCE 7 days ago\") { results } } } }",
+            "body_type": "graphql",
+            "body_graphql_query": "{ actor { account(id: ${newrelic_account}) { nrql(query: \"SELECT count(*) FROM Log WHERE `service.name` = 'stashly-web' AND event = 'page_view' FACET standalone SINCE 7 days ago\") { results } } } }"
+          },
+          "root_selector": "data.actor.account.nrql.results"
+        }
+      ],
+      "description": "NRQL: SELECT count(*) FROM Log WHERE `service.name` = 'stashly-web' AND event = 'page_view' FACET standalone SINCE 7 days ago"
+    },
+    {
+      "id": 9,
+      "title": "Agent decisions",
+      "type": "piechart",
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 0,
+        "y": 32
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "${DS_NEWRELIC}"
+          },
+          "type": "graphql",
+          "source": "url",
+          "parser": "backend",
+          "format": "table",
+          "url": "https://api.eu.newrelic.com/graphql",
+          "url_options": {
+            "method": "POST",
+            "data": "{ actor { account(id: ${newrelic_account}) { nrql(query: \"SELECT count(*) FROM Log WHERE `service.name` = 'ai-ops-agent' AND event = 'triage' FACET status SINCE 30 days ago\") { results } } } }",
+            "body_type": "graphql",
+            "body_graphql_query": "{ actor { account(id: ${newrelic_account}) { nrql(query: \"SELECT count(*) FROM Log WHERE `service.name` = 'ai-ops-agent' AND event = 'triage' FACET status SINCE 30 days ago\") { results } } } }"
+          },
+          "root_selector": "data.actor.account.nrql.results"
+        }
+      ],
+      "description": "NRQL: SELECT count(*) FROM Log WHERE `service.name` = 'ai-ops-agent' AND event = 'triage' FACET status SINCE 30 days ago"
+    },
+    {
+      "id": 10,
+      "title": "Agent time to triage (avg s)",
+      "type": "stat",
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 6,
+        "y": 32
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "${DS_NEWRELIC}"
+          },
+          "type": "graphql",
+          "source": "url",
+          "parser": "backend",
+          "format": "table",
+          "url": "https://api.eu.newrelic.com/graphql",
+          "url_options": {
+            "method": "POST",
+            "data": "{ actor { account(id: ${newrelic_account}) { nrql(query: \"SELECT average(triage_seconds) AS seconds FROM Log WHERE `service.name` = 'ai-ops-agent' AND event = 'triage' SINCE 30 days ago\") { results } } } }",
+            "body_type": "graphql",
+            "body_graphql_query": "{ actor { account(id: ${newrelic_account}) { nrql(query: \"SELECT average(triage_seconds) AS seconds FROM Log WHERE `service.name` = 'ai-ops-agent' AND event = 'triage' SINCE 30 days ago\") { results } } } }"
+          },
+          "root_selector": "data.actor.account.nrql.results"
+        }
+      ],
+      "description": "NRQL: SELECT average(triage_seconds) AS seconds FROM Log WHERE `service.name` = 'ai-ops-agent' AND event = 'triage' SINCE 30 days ago"
+    }
+  ]
+}
