@@ -32,6 +32,28 @@ Read the code alongside this; every answer points at a file.
 
 ---
 
+## 1b. The demo story (tell this, it really happened)
+
+> "To prove the whole chain, I ran a drill on production: I sent 8 AI-timeout events through the
+> website's real telemetry endpoint. New Relic's 'AI failures' condition opened a critical issue,
+> the workflow called my agent on Cloudflare, and within a minute it had pulled the 8 error logs,
+> the error breakdown and the last 5 commits, and Gemini said: the chat feature's Gemini calls are
+> timing out, confidence 90 %. Policy escalated it because it was critical, and Jira KAN-13 was
+> opened with all the evidence. Nothing in that chain was manual."
+
+Follow-up you may get: *"How did you know it worked and not just that a ticket appeared?"* The
+ticket lists the evidence it used (`evidence_used`), the New Relic issue link, and the agent logs
+its own `triage` event, which the dashboard shows.
+
+Things that broke while wiring it, and how they were found (good "debugging" answers):
+- The first live call hung for 2+ minutes: the main Gemini model was overloaded (503 after 11 s or
+  no answer). Fix: a 25 s limit per call, the fast model first, and fallback on 429/5xx/timeout.
+- Evidence came back empty with a bare `Error`: I changed collectors to report the reason, which
+  showed `HTTP 401` (a wrong key was stored) and `Unknown function coalesce()` (NRQL has no
+  coalesce); fixed the facet and trimmed secrets.
+- To create alert rules without ever copying the New Relic key out of Cloudflare, I added a
+  temporary token-protected proxy endpoint, ran the scripts through it, and removed it.
+
 ## 2. Walk through the architecture (draw this)
 
 ```
@@ -157,7 +179,8 @@ Auto-resolve only records a decision; there is no safe remediation yet. And the 
 | Alert job schedule | 4 runs/day at :17 (GitHub skipped the :00 runs) |
 | AI fallback before / after | hung 60+ s, never fell back / lighter model answers, main model is backup after 25 s |
 | Alert conditions | 5 (2 critical web, 1 warning web, 2 job incl. loss of signal) |
-| Dashboard panels | 10 |
+| Dashboard panels | 10 (same definitions in New Relic and Grafana) |
+| Live drill | 8 timeouts → critical issue → Jira KAN-13 with evidence, no manual step |
 | Cost | $0, no card: Cloudflare Workers + KV, New Relic, Grafana Cloud, Gemini free tiers |
 
 ---
