@@ -40,7 +40,9 @@ COLUMNS, WIDTH, HEIGHT = 3, 4, 3
 LOG = "FROM Log WHERE drill IS NULL AND"
 WEB = f"{LOG} `service.name` = 'stashly-web'"
 JOB = f"{LOG} `service.name` = 'stashly-alert-job'"
-DEPS = f"{LOG} event IN ('dependency', 'dependency_error')"
+# Request/response services (website + agent). FCM has its own panel: the push
+# job's expected dead-token answers (UnregisteredError) are cleanup, not outages.
+DEPS = f"{LOG} event IN ('dependency', 'dependency_error') AND `service.name` != 'stashly-alert-job'"
 
 # title, NRQL, visualization, width, height, thresholds [(severity, value)] (highlighted at or above)
 INFRA = [
@@ -97,43 +99,43 @@ INFRA = [
         None,
     ),
     (
-        "Database errors by collection and code",
-        f"SELECT count(*) {LOG} event = 'db_error' FACET `service.name`, target, code, `error.class` SINCE 7 days ago",
+        "Database errors over time (website + alert job)",
+        f"SELECT count(*) AS 'db errors' {LOG} event = 'db_error' TIMESERIES 1 hour SINCE 7 days ago",
+        "viz.line",
+        6,
+        3,
+        None,
+    ),
+    (
+        "Alert job: Firestore p95 per collection (ms, worst run)",
+        f"SELECT max(p95_ms) AS 'p95 ms' {JOB} AND event = 'db_query_summary' FACET target SINCE 7 days ago",
         "viz.bar",
         6,
         3,
         None,
     ),
+    # ---- compute and resources (last run of the push job)
     (
-        "Alert job: Firestore p95 per collection (ms, per run)",
-        f"SELECT max(p95_ms) {JOB} AND event = 'db_query_summary' FACET target TIMESERIES 6 hours SINCE 7 days ago",
-        "viz.line",
-        6,
-        3,
-        None,
-    ),
-    # ---- compute and resources
-    (
-        "Alert job CPU (%)",
-        f"SELECT max(cpu_pct) AS 'CPU %' {JOB} AND event = 'job_resources' TIMESERIES 6 hours SINCE 7 days ago",
-        "viz.line",
+        "Alert job CPU (%, last run)",
+        f"SELECT latest(cpu_pct) AS 'CPU %' {JOB} AND event = 'job_resources' SINCE 7 days ago",
+        "viz.billboard",
         4,
         3,
-        None,
+        [("WARNING", 60), ("CRITICAL", 80)],
     ),
     (
-        "Alert job peak memory (MB)",
-        f"SELECT max(max_rss_mb) AS 'peak MB' {JOB} AND event = 'job_resources' TIMESERIES 6 hours SINCE 7 days ago",
-        "viz.line",
+        "Alert job peak memory (MB, last run)",
+        f"SELECT latest(max_rss_mb) AS 'peak MB' {JOB} AND event = 'job_resources' SINCE 7 days ago",
+        "viz.billboard",
         4,
         3,
-        None,
+        [("WARNING", 300), ("CRITICAL", 500)],
     ),
     (
-        "Alert job: run time vs CPU time (s) and documents read",
-        f"SELECT max(wall_seconds) AS 'run s', max(cpu_seconds) AS 'CPU s' {JOB} AND event = 'job_resources' "
-        "TIMESERIES 6 hours SINCE 7 days ago",
-        "viz.line",
+        "Alert job run time vs CPU time (s, last run)",
+        f"SELECT latest(wall_seconds) AS 'run s', latest(cpu_seconds) AS 'CPU s' {JOB} AND event = 'job_resources' "
+        "SINCE 7 days ago",
+        "viz.billboard",
         4,
         3,
         None,
@@ -148,17 +150,17 @@ INFRA = [
         None,
     ),
     (
-        "Push delivery (FCM) p95 latency per run (ms)",
-        f"SELECT max(p95_ms) AS 'FCM p95 ms' {JOB} AND event = 'dependency_summary' AND target = 'fcm' "
-        "TIMESERIES 6 hours SINCE 7 days ago",
-        "viz.line",
+        "Push delivery (FCM): latency and volume, last run",
+        f"SELECT latest(p95_ms) AS 'p95 ms', latest(max_ms) AS 'max ms', latest(calls) AS 'pushes' {JOB} "
+        "AND event = 'dependency_summary' AND target = 'fcm' SINCE 7 days ago",
+        "viz.billboard",
         6,
         3,
         None,
     ),
     (
         "Calls by service and HTTP status",
-        f"SELECT count(*) {DEPS} FACET target, status SINCE 7 days ago",
+        f"SELECT count(*) {DEPS} FACET target, status, code SINCE 7 days ago",
         "viz.bar",
         6,
         3,
@@ -166,8 +168,9 @@ INFRA = [
     ),
     (
         "Network failures (timeouts, 5xx, 429)",
-        f"SELECT count(*) {LOG} event = 'dependency_error' FACET `service.name`, target TIMESERIES 1 hour SINCE 7 days ago",
-        "viz.stacked_bar",
+        f"SELECT count(*) {LOG} event = 'dependency_error' AND (`error.class` IS NULL OR `error.class` != 'UnregisteredError') "
+        "FACET `service.name`, target TIMESERIES 1 hour SINCE 7 days ago",
+        "viz.area",
         6,
         3,
         None,
