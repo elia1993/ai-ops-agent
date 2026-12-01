@@ -133,3 +133,38 @@ describe('Gemini fallback', () => {
     expect(retryable(new Error('Gemini m HTTP 400'))).toBe(false)
   })
 })
+
+describe('agent telemetry', () => {
+  it('reports model, evidence and incident-to-ticket time, and reports failures', async () => {
+    const { secondsSince } = await import('../src/pipeline')
+    expect(secondsSince(String(Date.now() - 42_000))).toBeCloseTo(42, 0)
+    expect(secondsSince(undefined)).toBeUndefined()
+    expect(secondsSince('not-a-time')).toBeUndefined()
+
+    const logs: Record<string, unknown>[] = []
+    mockFetch([
+      ['log-api.eu.newrelic.com', (_u, init) => { logs.push(...JSON.parse(String(init.body))[0].logs); return new Response(null, { status: 202 }) }],
+      ['api.eu.newrelic.com', () => jsonResponse({ data: { actor: { account: { nrql: { results: [] } } } } })],
+      ['api.github.com', () => jsonResponse([])],
+      ['generativelanguage.googleapis.com', () => jsonResponse({ candidates: [{ content: { parts: [{ text: JSON.stringify(GEMINI_ANSWER) }] } }] })],
+      ['atlassian.net/rest/api/3/issue', () => jsonResponse({ key: 'KAN-50' }, 201)],
+    ])
+    const env = { ...ENV, NEW_RELIC_LICENSE_KEY: 'lic' }
+    await call('/webhook?wait=1', { service: 'stashly-web', error_message: 'x', severity: 'high', started_at: String(Date.now() - 5000) }, env)
+    const triage = logs.find((l) => l.event === 'triage')!
+    expect(triage.status).toBe('escalated')
+    expect(triage.model).toBe('gemini-flash-lite-latest')
+    expect(triage.incident_to_ticket_seconds).toBeGreaterThanOrEqual(5)
+
+    logs.length = 0
+    mockFetch([
+      ['log-api.eu.newrelic.com', (_u, init) => { logs.push(...JSON.parse(String(init.body))[0].logs); return new Response(null, { status: 202 }) }],
+      ['api.eu.newrelic.com', () => jsonResponse({ data: { actor: { account: { nrql: { results: [] } } } } })],
+      ['api.github.com', () => jsonResponse([])],
+      ['generativelanguage.googleapis.com', () => new Response('{}', { status: 403 })],
+    ])
+    const res = await call('/webhook?wait=1', { service: 'stashly-web', error_message: 'y' }, env)
+    expect(res.status).toBe(502)
+    expect(logs.find((l) => l.event === 'triage')?.status).toBe('failed')
+  })
+})

@@ -58,6 +58,8 @@ export interface Analysis {
   can_auto_resolve: boolean
   suggested_action: string
   evidence_used: string[]
+  /** Gemini model that produced this analysis (set by the analyzer). */
+  model?: string
 }
 
 export interface TriageResult {

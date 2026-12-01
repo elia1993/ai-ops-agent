@@ -21,6 +21,22 @@ export async function investigate(alert: Alert, s: Settings, kv?: KVNamespace): 
     return { status: 'duplicate', evidence: [], decision_reason: 'same incident already handled in this window', skipped: [] }
   }
 
+  try {
+    return await run(alert, s, started)
+  } catch (e) {
+    // the agent's own failures are monitored too (dashboard: agent success rate)
+    await report(s, { status: 'failed', service: alert.service, source: alert.source, error: String((e as Error).message ?? e).slice(0, 120) })
+    throw e
+  }
+}
+
+/** Seconds from the incident opening (New Relic createdAt, ms) to now, if known. */
+export function secondsSince(startedAt: string | undefined, now = Date.now()): number | undefined {
+  const t = Number(startedAt)
+  return Number.isFinite(t) && t > 1e12 && t <= now ? Math.round((now - t) / 100) / 10 : undefined
+}
+
+async function run(alert: Alert, s: Settings, started: number): Promise<TriageResult> {
   const skipped: string[] = []
   if (!s.nrUserKey || !s.nrAccountId) skipped.push('newrelic evidence (no NEW_RELIC_USER_KEY/ACCOUNT_ID)')
   if (!s.githubToken) skipped.push('github evidence (no GITHUB_TOKEN)')
@@ -51,6 +67,10 @@ export async function investigate(alert: Alert, s: Settings, kv?: KVNamespace): 
     severity_score: analysis.severity_score,
     confidence: analysis.confidence,
     evidence_items: evidence.length,
+    evidence_failed: evidence.filter((e) => /\(query failed\)|\(failed\)/.test(e.title)).length,
+    model: analysis.model ?? '',
+    condition: alert.condition_name ?? '',
+    incident_to_ticket_seconds: secondsSince(alert.started_at),
     triage_seconds: Math.round((Date.now() - started) / 100) / 10,
     jira_issue: result.jira_issue_key ?? '',
   })

@@ -95,7 +95,7 @@ export async function analyze(alert: Alert, evidence: EvidenceItem[], s: Setting
   let last: unknown
   for (const model of [s.geminiModel, s.geminiFallbackModel].filter((m, i, a) => m && a.indexOf(m) === i)) {
     try {
-      return await callModel(model, alert, evidence, s)
+      return { ...(await callModel(model, alert, evidence, s)), model }
     } catch (e) {
       last = e
       if (!retryable(e)) break
