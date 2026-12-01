@@ -5,6 +5,7 @@
  */
 import type { Settings } from '../config'
 import type { Alert, EvidenceItem } from '../types'
+import { timedFetch } from '../net'
 
 const WINDOW = 'SINCE 30 minutes ago'
 
@@ -25,7 +26,7 @@ export function queriesFor(alert: Alert): Record<string, string> {
 
 async function nrql(s: Settings, query: string): Promise<Record<string, unknown>[]> {
   const gql = 'query($account: Int!, $nrql: Nrql!) { actor { account(id: $account) { nrql(query: $nrql, timeout: 20) { results } } } }'
-  const r = await fetch(s.nrGraphqlUrl, {
+  const r = await timedFetch(s, 'newrelic', s.nrGraphqlUrl, {
     method: 'POST',
     headers: { 'API-Key': s.nrUserKey, 'Content-Type': 'application/json' },
     body: JSON.stringify({ query: gql, variables: { account: Number(s.nrAccountId), nrql: query } }),

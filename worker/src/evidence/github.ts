@@ -4,6 +4,7 @@
  */
 import { SERVICE_REPOS, type Settings } from '../config'
 import type { Alert, EvidenceItem } from '../types'
+import { timedFetch } from '../net'
 
 export const API = 'https://api.github.com'
 
@@ -19,7 +20,7 @@ export function ghHeaders(s: Settings): Record<string, string> {
 export const repoFor = (service: string): string | undefined => SERVICE_REPOS[service]
 
 async function get<T>(s: Settings, path: string): Promise<T> {
-  const r = await fetch(`${API}${path}`, { headers: ghHeaders(s) })
+  const r = await timedFetch(s, 'github', `${API}${path}`, { headers: ghHeaders(s) })
   if (!r.ok) throw new Error(`GitHub HTTP ${r.status}`)
   return (await r.json()) as T
 }

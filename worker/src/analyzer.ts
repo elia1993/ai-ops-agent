@@ -5,6 +5,7 @@
  */
 import type { Settings } from './config'
 import type { Alert, Analysis, EvidenceItem } from './types'
+import { timedFetch } from './net'
 
 export const SYSTEM =
   'You are an SRE investigating a production alert for Stashly, a household inventory app ' +
@@ -68,7 +69,7 @@ export const CALL_TIMEOUT_MS = 25_000
 export const retryable = (e: unknown) => /HTTP (429|5\d\d)|timed out|TimeoutError|aborted/i.test(String(e))
 
 async function callModel(model: string, alert: Alert, evidence: EvidenceItem[], s: Settings): Promise<Analysis> {
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+  const r = await timedFetch(s, 'gemini', `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: 'POST',
     headers: { 'x-goog-api-key': s.geminiKey, 'Content-Type': 'application/json' },
     body: JSON.stringify({

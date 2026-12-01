@@ -133,3 +133,27 @@ describe('Gemini fallback', () => {
     expect(retryable(new Error('Gemini m HTTP 400'))).toBe(false)
   })
 })
+
+describe('dependency telemetry', () => {
+  it('times every outbound call and flags failures', async () => {
+    const logs: Record<string, unknown>[] = []
+    mockFetch([
+      ['log-api.eu.newrelic.com', (_u, init) => {
+        logs.push(...JSON.parse(String(init.body))[0].logs)
+        return new Response(null, { status: 202 })
+      }],
+      ['api.eu.newrelic.com', () => jsonResponse({ data: { actor: { account: { nrql: { results: [] } } } } })],
+      ['api.github.com', () => new Response('{}', { status: 503 })],
+      ['generativelanguage.googleapis.com', () => jsonResponse({ candidates: [{ content: { parts: [{ text: JSON.stringify(GEMINI_ANSWER) }] } }] })],
+      ['atlassian.net/rest/api/3/issue', () => jsonResponse({ key: 'KAN-60' }, 201)],
+    ])
+    await call('/webhook?wait=1', { service: 'stashly-web', error_message: 'x', severity: 'high' }, { ...ENV, NEW_RELIC_LICENSE_KEY: 'lic' })
+    const deps = logs.filter((l) => String(l.event).startsWith('dependency'))
+    const targets = new Set(deps.map((d) => d.target))
+    for (const t of ['newrelic', 'github', 'gemini', 'jira']) expect(targets).toContain(t)
+    expect(deps.filter((d) => d.target === 'newrelic')).toHaveLength(4)
+    const gh = deps.find((d) => d.target === 'github')!
+    expect([gh.event, gh.status, gh.level]).toEqual(['dependency_error', 503, 'error'])
+    expect(deps.every((d) => typeof d.ms === 'number')).toBe(true)
+  })
+})

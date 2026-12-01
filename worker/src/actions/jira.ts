@@ -1,6 +1,7 @@
 /** Escalation: a Jira issue with the AI analysis and the evidence. */
 import type { Settings } from '../config'
 import type { Alert, Analysis, EvidenceItem } from '../types'
+import { timedFetch } from '../net'
 
 const p = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text: text || '-' }] })
 const h = (text: string) => ({ type: 'heading', attrs: { level: 3 }, content: [{ type: 'text', text }] })
@@ -23,7 +24,7 @@ export function buildDescription(alert: Alert, a: Analysis, evidence: EvidenceIt
 export const configured = (s: Settings) => Boolean(s.jira.domain && s.jira.email && s.jira.token && s.jira.project)
 
 export async function createIssue(alert: Alert, a: Analysis, evidence: EvidenceItem[], reason: string, s: Settings): Promise<string> {
-  const r = await fetch(`https://${s.jira.domain}/rest/api/3/issue`, {
+  const r = await timedFetch(s, 'jira', `https://${s.jira.domain}/rest/api/3/issue`, {
     method: 'POST',
     headers: {
       Authorization: `Basic ${btoa(`${s.jira.email}:${s.jira.token}`)}`,

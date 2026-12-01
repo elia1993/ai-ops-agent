@@ -19,3 +19,35 @@ def test_every_widget_is_a_scoped_nrql_query():
         q = x["rawConfiguration"]["nrqlQueries"][0]
         assert q["accountIds"] == [123] and q["query"].startswith("SELECT") and "service.name" in q["query"]
         assert x["visualization"]["id"] in dashboard.VIZ.values()
+
+
+def test_infrastructure_page_covers_db_compute_network_without_overlap():
+    w = dashboard.infra_widgets(123)
+    taken = set()
+    for x in w:
+        box = x["layout"]
+        assert box["column"] + box["width"] - 1 <= 12
+        cells = {
+            (r, c)
+            for r in range(box["row"], box["row"] + box["height"])
+            for c in range(box["column"], box["column"] + box["width"])
+        }
+        assert not (cells & taken), x["title"]
+        taken |= cells
+    queries = " ".join(x["rawConfiguration"]["nrqlQueries"][0]["query"] for x in w)
+    for needed in (
+        "db_query",
+        "db_error",
+        "db_slow_query",
+        "job_resources",
+        "cpu_pct",
+        "max_rss_mb",
+        "dependency_error",
+        "status",
+    ):
+        assert needed in queries, needed
+
+
+def test_dashboard_has_overview_and_infrastructure_pages():
+    names = [p["name"] for p in dashboard.dashboard_input(1)["pages"]]
+    assert names == ["Overview", "Infrastructure"]
