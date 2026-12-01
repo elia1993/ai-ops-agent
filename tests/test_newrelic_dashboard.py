@@ -51,3 +51,8 @@ def test_infrastructure_page_covers_db_compute_network_without_overlap():
 def test_dashboard_has_overview_and_infrastructure_pages():
     names = [p["name"] for p in dashboard.dashboard_input(1)["pages"]]
     assert names == ["Overview", "Infrastructure"]
+
+
+def test_infrastructure_panels_exclude_drills():
+    for x in dashboard.infra_widgets(1):
+        assert "drill IS NULL" in x["rawConfiguration"]["nrqlQueries"][0]["query"], x["title"]
