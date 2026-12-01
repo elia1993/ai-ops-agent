@@ -56,3 +56,10 @@ def test_dashboard_has_overview_and_infrastructure_pages():
 def test_infrastructure_panels_exclude_drills():
     for x in dashboard.infra_widgets(1):
         assert "drill IS NULL" in x["rawConfiguration"]["nrqlQueries"][0]["query"], x["title"]
+
+
+def test_only_supported_visualizations():
+    supported = {"viz.line", "viz.area", "viz.bar", "viz.billboard", "viz.pie", "viz.table", "viz.markdown"}
+    for page in dashboard.dashboard_input(1)["pages"]:
+        for w in page["widgets"]:
+            assert w["visualization"]["id"] in supported, (w["title"], w["visualization"]["id"])
