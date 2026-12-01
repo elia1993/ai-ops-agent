@@ -1,8 +1,13 @@
-"""Stashly overview dashboard in New Relic, as code (NerdGraph).
+"""Stashly dashboard in New Relic, as code (NerdGraph).
 
-Uses the same 10 panels as the Grafana dashboard (grafana/build_dashboard.py),
-so both views stay in sync. Creates the dashboard, or updates it in place if
-one with the same name exists.
+Page 1 "Overview": the same 10 panels as the Grafana dashboard
+(grafana/build_dashboard.py), so both views stay in sync.
+Page 2 "Infrastructure": database (Firestore latency, slow queries, errors by
+code), compute (alert-job CPU and memory), and network (latency, status codes
+and failures of every outside service: Gemini, New Relic, GitHub, Jira, FCM,
+Cloudinary, Open Food Facts).
+
+Creates the dashboard, or updates it in place if one with the same name exists.
 
 Usage (needs a User key; nothing is changed with --dry-run):
     NEW_RELIC_USER_KEY=... NEW_RELIC_ACCOUNT_ID=... python newrelic/dashboard.py [--dry-run]
@@ -31,8 +36,146 @@ NAME = "Stashly – production overview"
 VIZ = {"timeseries": "viz.line", "stat": "viz.billboard", "piechart": "viz.pie"}
 COLUMNS, WIDTH, HEIGHT = 3, 4, 3
 
+LOG = "FROM Log WHERE"
+WEB = f"{LOG} `service.name` = 'stashly-web'"
+JOB = f"{LOG} `service.name` = 'stashly-alert-job'"
+DEPS = f"{LOG} event IN ('dependency', 'dependency_error')"
+
+# title, NRQL, visualization, width, height, thresholds [(severity, value)] (highlighted at or above)
+INFRA = [
+    # ---- health at a glance
+    (
+        "Firestore p95 latency (ms, 24 h)",
+        f"SELECT percentile(ms, 95) AS 'p95 ms' {WEB} AND event = 'db_query' SINCE 1 day ago",
+        "viz.billboard",
+        3,
+        3,
+        [("WARNING", 500), ("CRITICAL", 1000)],
+    ),
+    (
+        "Slow queries ≥ 1 s (24 h)",
+        f"SELECT count(*) AS 'slow queries' {LOG} (event = 'db_query' AND slow IS TRUE) "
+        "OR event = 'db_slow_query' SINCE 1 day ago",
+        "viz.billboard",
+        3,
+        3,
+        [("WARNING", 5), ("CRITICAL", 20)],
+    ),
+    (
+        "Database errors (24 h)",
+        f"SELECT count(*) AS 'db errors' {LOG} event = 'db_error' SINCE 1 day ago",
+        "viz.billboard",
+        3,
+        3,
+        [("WARNING", 1), ("CRITICAL", 10)],
+    ),
+    (
+        "Outside-service error rate (%, 24 h)",
+        f"SELECT percentage(count(*), WHERE event = 'dependency_error') AS 'error %' {DEPS} SINCE 1 day ago",
+        "viz.billboard",
+        3,
+        3,
+        [("WARNING", 2), ("CRITICAL", 5)],
+    ),
+    # ---- database
+    (
+        "Firestore p95 latency by collection (ms)",
+        f"SELECT percentile(ms, 95) {WEB} AND event = 'db_query' FACET target TIMESERIES 1 hour SINCE 7 days ago",
+        "viz.line",
+        6,
+        3,
+        None,
+    ),
+    (
+        "Slowest queries (website)",
+        f"SELECT max(ms) AS 'max ms', percentile(ms, 95) AS 'p95 ms', count(*) AS 'calls', average(docs) AS 'avg docs' "
+        f"{WEB} AND event = 'db_query' FACET target, op SINCE 7 days ago LIMIT 15",
+        "viz.table",
+        6,
+        3,
+        None,
+    ),
+    (
+        "Database errors by collection and code",
+        f"SELECT count(*) {LOG} event = 'db_error' FACET `service.name`, target, code, `error.class` SINCE 7 days ago",
+        "viz.bar",
+        6,
+        3,
+        None,
+    ),
+    (
+        "Alert job: Firestore p95 per collection (ms, per run)",
+        f"SELECT max(p95_ms) {JOB} AND event = 'db_query_summary' FACET target TIMESERIES 6 hours SINCE 7 days ago",
+        "viz.line",
+        6,
+        3,
+        None,
+    ),
+    # ---- compute and resources
+    (
+        "Alert job CPU (%)",
+        f"SELECT max(cpu_pct) AS 'CPU %' {JOB} AND event = 'job_resources' TIMESERIES 6 hours SINCE 7 days ago",
+        "viz.line",
+        4,
+        3,
+        None,
+    ),
+    (
+        "Alert job peak memory (MB)",
+        f"SELECT max(max_rss_mb) AS 'peak MB' {JOB} AND event = 'job_resources' TIMESERIES 6 hours SINCE 7 days ago",
+        "viz.line",
+        4,
+        3,
+        None,
+    ),
+    (
+        "Alert job: run time vs CPU time (s) and documents read",
+        f"SELECT max(wall_seconds) AS 'run s', max(cpu_seconds) AS 'CPU s' {JOB} AND event = 'job_resources' "
+        "TIMESERIES 6 hours SINCE 7 days ago",
+        "viz.line",
+        4,
+        3,
+        None,
+    ),
+    # ---- network
+    (
+        "Outside services: p95 latency (ms)",
+        f"SELECT percentile(ms, 95) {DEPS} FACET target TIMESERIES 1 hour SINCE 7 days ago",
+        "viz.line",
+        6,
+        3,
+        None,
+    ),
+    (
+        "Push delivery (FCM) p95 latency per run (ms)",
+        f"SELECT max(p95_ms) AS 'FCM p95 ms' {JOB} AND event = 'dependency_summary' AND target = 'fcm' "
+        "TIMESERIES 6 hours SINCE 7 days ago",
+        "viz.line",
+        6,
+        3,
+        None,
+    ),
+    (
+        "Calls by service and HTTP status",
+        f"SELECT count(*) {DEPS} FACET target, status SINCE 7 days ago",
+        "viz.bar",
+        6,
+        3,
+        None,
+    ),
+    (
+        "Network failures (timeouts, 5xx, 429)",
+        f"SELECT count(*) {LOG} event = 'dependency_error' FACET `service.name`, target TIMESERIES 1 hour SINCE 7 days ago",
+        "viz.stacked_bar",
+        6,
+        3,
+        None,
+    ),
+]
+
 
 def widgets(account: int) -> list[dict]:
+    """Page 1: the Grafana panels on a 3-column grid."""
     out = []
     for i, (title, nrql, kind, _unit) in enumerate(grafana.PANELS):
         out.append(
@@ -51,14 +194,37 @@ def widgets(account: int) -> list[dict]:
     return out
 
 
+def infra_widgets(account: int) -> list[dict]:
+    """Page 2: packs INFRA left to right into 12-column rows."""
+    out, column, row, row_height = [], 1, 1, 0
+    for title, nrql, viz, width, height, thresholds in INFRA:
+        if column + width - 1 > 12:
+            column, row, row_height = 1, row + row_height, 0
+        raw = {"nrqlQueries": [{"accountIds": [account], "query": nrql}]}
+        if thresholds:
+            raw["thresholds"] = [{"alertSeverity": sev, "value": val} for sev, val in thresholds]
+        out.append(
+            {
+                "title": title,
+                "layout": {"column": column, "row": row, "width": width, "height": height},
+                "visualization": {"id": viz},
+                "rawConfiguration": raw,
+            }
+        )
+        column += width
+        row_height = max(row_height, height)
+    return out
+
+
 def dashboard_input(account: int) -> dict:
     return {
         "name": NAME,
-        "description": (
-            "Website AI, push notifications, alert job and the AI Ops Agent's own decisions. Generated by newrelic/dashboard.py."
-        ),
+        "description": "Product health and infrastructure (database, compute, network). Generated by newrelic/dashboard.py.",
         "permissions": "PUBLIC_READ_WRITE",
-        "pages": [{"name": "Overview", "widgets": widgets(account)}],
+        "pages": [
+            {"name": "Overview", "widgets": widgets(account)},
+            {"name": "Infrastructure", "widgets": infra_widgets(account)},
+        ],
     }
 
 

@@ -5,7 +5,11 @@
  */
 import type { Env } from './types'
 
+import type { DependencyCall } from './net'
+
 export interface Settings {
+  /** Outbound calls made while handling this request (filled by timedFetch). */
+  calls: DependencyCall[]
   geminiKey: string
   geminiModel: string
   geminiFallbackModel: string
@@ -25,6 +29,7 @@ export interface Settings {
 
 export function settingsFrom(env: Env): Settings {
   return {
+    calls: [],
     geminiKey: (env.GEMINI_API_KEY ?? '').trim(),
     geminiModel: env.GEMINI_MODEL || 'gemini-flash-lite-latest',
     geminiFallbackModel: env.GEMINI_FALLBACK_MODEL || 'gemini-flash-latest',
