@@ -17,7 +17,7 @@ export function queriesFor(alert: Alert): Record<string, string> {
   const svc = quote(alert.service)
   return {
     'Error logs (last 30 min)': `SELECT timestamp, message, event, stage, \`error.class\`, \`error.message\`, kind, feature FROM Log WHERE \`service.name\` = ${svc} AND level = 'error' ${WINDOW} LIMIT 20`,
-    'Error counts by kind (last 30 min)': `SELECT count(*) FROM Log WHERE \`service.name\` = ${svc} AND level = 'error' FACET coalesce(kind, stage, \`error.class\`, event) ${WINDOW} LIMIT 10`,
+    'Error counts by kind (last 30 min)': `SELECT count(*) FROM Log WHERE \`service.name\` = ${svc} AND level = 'error' FACET event, kind ${WINDOW} LIMIT 10`,
     'Latest run summaries': `SELECT timestamp, users_processed, notifications_sent, dead_tokens, send_failures, save_failures, duration_s FROM Log WHERE \`service.name\` = ${svc} AND event = 'alert_run_summary' SINCE 2 days ago LIMIT 5`,
     'AI latency and fallbacks (last 30 min)': `SELECT count(*), average(ms), percentage(count(*), WHERE fallback IS TRUE) FROM Log WHERE \`service.name\` = ${svc} AND event = 'ai_reply' FACET feature ${WINDOW}`,
   }
@@ -54,7 +54,7 @@ export async function collect(alert: Alert, s: Settings): Promise<EvidenceItem[]
         return rows.length ? { source: 'newrelic', title, detail: short(rows) } : null
       } catch (e) {
         // one failed query must not stop the investigation
-        return { source: 'newrelic', title: `${title} (query failed: ${(e as Error).name})`, detail: '' }
+        return { source: 'newrelic', title: `${title} (query failed)`, detail: String((e as Error).message ?? e).slice(0, 200) }
       }
     }),
   )
