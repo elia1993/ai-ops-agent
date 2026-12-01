@@ -26,6 +26,15 @@ model) decide what happens, and opens a Jira ticket with all the evidence, usual
 | **Delivery** | Every merge: CI (type check, tests, lint), then Cloudflare builds, re-tests and deploys automatically. 25 agent tests + tool tests |
 | **Cost** | $0: Cloudflare Workers, New Relic, Gemini and Jira free tiers |
 
+### The Infrastructure dashboard (real production data)
+
+![New Relic Infrastructure dashboard: Firestore latency and slow queries, database errors, push-job CPU and memory, outside-service latency and status codes](docs/img/dashboard-infrastructure.png)
+
+*Firestore p95 over the 1 s threshold (red) with the slowest queries listed per collection; zero
+database errors; the push job at 6.4 % CPU and 84 MB, running 49 s for only 3 s of CPU
+(I/O-bound: it waits on Firestore and FCM); FCM push p95 167 ms; Gemini, New Relic, GitHub and
+Jira latency and HTTP status from the agent.*
+
 ## Contents
 
 1. [Real incidents and findings](#real-incidents-and-findings)
