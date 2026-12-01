@@ -9,13 +9,13 @@ Read the code alongside this; every answer points at a file.
 
 **30 seconds**
 
-> "I run a real product, Stashly: an Android app and website for tracking what's at home before it
-> expires. I built the observability and incident side around it. The website and a scheduled
-> GitHub Actions job send structured telemetry to New Relic; alert conditions are defined as code;
-> Grafana shows the dashboards. When an alert fires, an AI agent I built on Cloudflare Workers investigates
-> it like an on-call engineer: it pulls the relevant logs with NRQL and the recent commits from
-> GitHub, asks Gemini for a root cause in a strict JSON schema, and then **code**, not the model,
-> decides whether it can auto-resolve. Everything else becomes a Jira ticket with the evidence."
+> "I run a real product, Stashly: an Android app and a website with real users. I built its
+> whole production-monitoring side. Every database call, outside API call and background job
+> reports latency, errors and resource use to New Relic. I wrote ten alert rules as code (database
+> errors, slow queries, CPU, failing outside services, loss of signal) and dashboards for product
+> health and infrastructure. When an alert fires, an AI agent I built investigates it automatically
+> and opens a Jira ticket with the root cause and evidence. And the monitoring paid off: it found a
+> slow-query pattern, and my fix cut database calls on that page by 45 %."
 
 **2 minutes**: add the *why*:
 
@@ -108,6 +108,41 @@ Each collector catches its own failure and records "query failed", and the inves
 continues. Missing integrations are reported in `skipped`. If Gemini itself fails, the failure is
 logged and visible in the agent's telemetry; nothing half-written.
 
+### Monitoring and alerting (expect most questions here)
+
+**How did you choose the alert thresholds?**
+From the user's point of view and the data: AI answers normally take 1–3 s, so "> 5 failures in
+10 min" means a real outage, not one unlucky request. Firestore p95 is ~0.5 s, so "p95 > 1 s for
+15 min" means real slowness. Warnings for "degraded", critical for "users are affected now".
+
+**Why p95 and not the average?**
+Averages hide the users who wait. One 10 s request in a hundred barely moves the average; p95
+shows it. The dashboard shows p50/p95 so you see both the typical and the bad experience.
+
+**How do you avoid alert fatigue?**
+Few rules, each tied to user impact; windows (10–30 min) instead of single events; warning vs
+critical; and the agent deduplicates repeats of the same incident, so one problem = one ticket.
+
+**How do you catch something that silently stops?**
+A threshold can't fire on "nothing happened". `No run for 26 hours` uses **loss of signal**: if
+the job's run summary doesn't arrive, New Relic opens an incident.
+
+**There are no servers. What does "CPU" or "database" mean here?**
+I measure what exists: the push job's CPU seconds, CPU % and peak memory per run (Python
+`resource`), Firestore latency and errors per collection, and the latency/status of every outside
+API. On VMs or Kubernetes the same dashboard design applies with host metrics (CPU, memory, disk,
+connections) from the infrastructure agent; the alert logic is the same.
+
+**Tell me about a time monitoring found a real problem.**
+The "Slowest queries" panel showed one Firestore document read twice per page and a query at
+1.1 s. Cause: two functions each fetched the same document. I added a 30-second read cache
+(cleared on writes) and parallel queries, and measured with the same scripted session: 20 → 11
+calls (−45 %), 8.2 s → 4.1 s database time (−50 %). The cache-hit rate is now a metric too.
+
+**How are alerts and dashboards managed?**
+As code in Git: `newrelic/alerts.py` and `newrelic/dashboard.py` create or update them
+idempotently through NerdGraph, are reviewed in PRs and tested in CI. A new account is one command.
+
 ### Observability
 
 **Logs, metrics or traces? Why logs?**
@@ -176,15 +211,14 @@ Auto-resolve only records a decision; there is no safe remediation yet. And the 
 
 | Fact | Value |
 | --- | --- |
-| Alert job before the fix | 168 users, 554 items checked, **1** alert sent |
-| Alert job schedule | 4 runs/day at :17 (GitHub skipped the :00 runs) |
-| AI fallback before / after | hung 60+ s, never fell back / lighter model answers, main model is backup after 25 s |
-| Alert conditions | 5 (2 critical web, 1 warning web, 2 job incl. loss of signal) |
-| Dashboard panels | 10 (same definitions in New Relic and Grafana) |
-| Live drill | 8 timeouts → critical issue → Jira KAN-13 with evidence, no manual step |
-| Cost | $0, no card: Cloudflare Workers + KV, New Relic, Grafana Cloud, Gemini free tiers |
-
----
+| Alert rules | 10 (AI, frontend, database ×2, network, compute, delivery, job DB, loss of signal) |
+| Dashboard | 2 pages, 25 panels (Overview + Infrastructure: database, compute, network) |
+| Slow-query fix | spot page 20 → 11 Firestore calls (−45 %), 8.2 s → 4.1 s DB time (−50 %) |
+| Firestore p95 found | ~504 ms; worst query 1.1 s (`locations`) |
+| Alert → Jira ticket | about a minute, no human step (drill → KAN-13) |
+| AI fallback | 25 s limit per call; fast model first, backup on 429/5xx/timeout |
+| Push job before the fix | 168 users, 554 items checked, 1 alert sent |
+| Cost | $0 (Cloudflare, New Relic, Gemini, Jira free tiers) |
 
 ## 5. How to talk about how it was built
 

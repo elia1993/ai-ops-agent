@@ -1,79 +1,146 @@
-# AI Ops Agent
+# Stashly Production Observability & AI Incident Response
 
-An AI agent that **investigates production alerts the way an on-call engineer would**: it
-collects evidence from New Relic and GitHub, asks Gemini for a root cause in a strict JSON
-format, lets **code (not the model) decide** whether anything may be auto-resolved, and
-escalates everything else to Jira with the evidence attached.
+End-to-end **monitoring, alerting and automated incident triage** for
+**[Stashly](https://stashly-web.pages.dev)**, a live product with real users: an Android app,
+a React website, Firebase/Firestore, a scheduled push-notification job and Gemini-powered AI
+features.
 
-It monitors **[Stashly](https://stashly-web.pages.dev)**, a real household-inventory product
-(Flutter Android app, React website on Cloudflare, Firebase, a scheduled GitHub Actions job
-that sends expiry push notifications, and Gemini-powered AI features).
+I instrumented every part of it, defined **SLO-style alerts and dashboards as code** in New
+Relic, and built an **AI Ops Agent** that investigates each alert like an on-call engineer:
+it pulls the relevant logs and recent commits, asks Gemini for a root cause, lets code (not the
+model) decide what happens, and opens a Jira ticket with all the evidence, usually within a minute.
 
 ![CI](https://github.com/elia1993/ai-ops-agent/actions/workflows/ci.yml/badge.svg)
 
 ---
 
+## At a glance
+
+| | |
+| --- | --- |
+| **Alert rules** | 10, as code (`newrelic/alerts.py`): AI failures, slow AI, JS error spikes, **database errors**, **slow queries (p95 > 1 s)**, **outside services failing**, **high CPU**, push failures, job DB errors, **loss of signal** |
+| **Dashboards** | New Relic, 2 pages / 25 panels, as code (`newrelic/dashboard.py`): product health and **infrastructure** (database, compute, network) |
+| **Instrumented** | Website (every Firestore call, every outside API), the push-notification job (Firestore, FCM, CPU, memory), and the agent itself (Gemini, New Relic, GitHub, Jira latency) |
+| **Incident response** | New Relic alert → webhook → AI Ops Agent → evidence (NRQL + GitHub) → Gemini root cause → policy → Jira, fully automatic |
+| **Real result** | Monitoring found a repeated-read pattern; the fix cut spot-page database calls **45 %** and database time **50 %** (measured before/after) |
+| **Delivery** | Every merge: CI (type check, tests, lint), then Cloudflare builds, re-tests and deploys automatically. 25 agent tests + tool tests |
+| **Cost** | $0: Cloudflare Workers, New Relic, Gemini and Jira free tiers |
+
 ## Contents
 
-1. [What it does](#what-it-does)
-1. [Live demo: a real incident end to end](#live-demo-a-real-incident-end-to-end)
-2. [Architecture](#architecture)
-3. [How an investigation works](#how-an-investigation-works)
-4. [Design decisions](#design-decisions)
-5. [Repository layout](#repository-layout)
-6. [Observability: what Stashly sends](#observability-what-stashly-sends)
-7. [Alert rules](#alert-rules)
-8. [Dashboards](#dashboards)
-9. [Running locally](#running-locally)
-10. [Deployment](#deployment)
-11. [API](#api)
-12. [Testing](#testing)
-13. [Security and privacy](#security-and-privacy)
-14. [Limitations and next steps](#limitations-and-next-steps)
+1. [Real incidents and findings](#real-incidents-and-findings)
+2. [Alert catalog](#alert-catalog)
+3. [Dashboards](#dashboards)
+4. [What is instrumented](#what-is-instrumented)
+5. [Architecture](#architecture)
+6. [How an investigation works](#how-an-investigation-works)
+7. [Design decisions](#design-decisions)
+8. [Repository layout](#repository-layout)
+9. [Running locally](#running-locally) · [Deployment](#deployment) · [API](#api) · [Testing](#testing)
+10. [Security and privacy](#security-and-privacy) · [Limitations and next steps](#limitations-and-next-steps)
 
 ---
 
-## What it does
+## Real incidents and findings
 
-| Without the agent | With the agent |
-| --- | --- |
-| An alert fires; someone opens New Relic, searches logs, checks what was deployed, then writes a ticket. | Within seconds the agent has pulled the relevant logs, error breakdown, recent commits and the failing CI step, written a root cause with a confidence score, and opened a Jira ticket containing all of it. |
-| Noisy alerts re-fire and create duplicate tickets. | Repeats of the same incident inside a window are dropped. |
-| An over-confident bot could close a real incident. | The model only *recommends*; hard guardrails in code decide. |
+### 1. Monitoring found a slow-query pattern, and the fix was measured
 
-## Live demo: a real incident end to end
+The **Infrastructure → Slowest queries** panel showed `locations.get` called 23 times in a short
+session and a `locations` query at 1.1 s (Firestore p95 504 ms, amber). Cause: every spot page read
+the same Firestore document twice (once for the name, once for the user's role), and the home
+page ran its two lookups one after the other.
 
-Run on the production setup on 2026-12-01 (a labelled drill, so no users were affected):
+Fix (stashly-web PR #13): a 30-second document read cache (cleared by any write, failures never
+cached, hits reported as `db_cache_hit`) and parallel home-page queries.
 
-1. 8 `ai_error` events (`feature=chat`, `kind=timeout`) were posted to the website's real telemetry
-   endpoint, `stashly-web.pages.dev/api/telemetry`, which forwards them to New Relic Logs.
-2. New Relic's condition **`[stashly-web] AI failures`** (> 5 in 10 min) opened a **Critical** issue.
-3. The **Stashly** workflow sent the issue to the agent's `/webhook/newrelic`, with the shared token.
-4. The agent answered 202, then in the background:
-   - collected the 8 error logs and the error-count-by-kind facet (`ai_error, timeout = 8`) via NRQL,
-     plus the last 5 commits of `elia1993/stashly-web`;
-   - asked Gemini for a structured analysis: *"The Gemini AI integration for the chat feature on
-     stashly-web is timing out"* (confidence 90 %, severity 8/10);
-   - the policy escalated (the alert was critical);
-   - opened Jira **KAN-13** with the root cause, suggested action, the New Relic issue link and every
-     piece of evidence.
-5. The New Relic dashboard **Stashly – production overview** showed the spike, and the agent's own
-   `triage` event.
+| Spot page, same scripted session, real Firestore | Before | After |
+| --- | --- | --- |
+| Firestore calls | 20 | **11 (−45 %)** |
+| Total database time | 8.2 s | **4.1 s (−50 %)** |
+| Reads served from cache | 0 | **15** |
 
-No step was manual. Repeat it with `scripts/demo_incident.sh` (direct to the agent) or by posting
-events to the telemetry endpoint (the whole chain).
+### 2. An alert became an investigated Jira ticket with no human in the loop
+
+A labelled drill sent 8 AI timeouts through the website's real telemetry endpoint. The
+`[stashly-web] AI failures` condition opened a **critical** New Relic issue; the workflow called
+the agent's webhook; the agent pulled the 8 error logs, the error breakdown (`ai_error, timeout = 8`)
+and the last 5 commits, and Gemini concluded *"the Gemini integration for web chat is timing out"*
+(confidence 90 %, severity 8/10). Policy escalated it and opened **Jira KAN-13** with the root
+cause, suggested action, the incident link and every piece of evidence.
+
+### 3. The agent's own failures were caught by its own telemetry
+
+- The first live investigation hung for 2+ minutes: the main Gemini model was overloaded
+  (503 after 11 s, or no answer). Fix: a 25 s limit per call, the fast model first, and
+  fallback on 429/5xx/timeout.
+- Evidence came back empty with a bare `Error`. I made collectors report the reason, which
+  showed `HTTP 401` (a wrong key had been stored) and `Unknown function coalesce()` (not valid
+  NRQL). Both fixed, with tests.
+
+---
+
+## Alert catalog
+
+All defined in [`newrelic/alerts.py`](newrelic/alerts.py), created idempotently through NerdGraph,
+and routed by one workflow to the agent's webhook. Names start with the service, so the agent
+knows which logs and repository to investigate.
+
+| Area | Condition | Fires when | Priority |
+| --- | --- | --- | --- |
+| AI | `[stashly-web] AI failures` | > 5 failed AI answers in 10 min | critical |
+| AI | `[stashly-web] AI slow (backup model used a lot)` | > 50 % of answers needed the backup model in 30 min | warning |
+| Frontend | `[stashly-web] JavaScript errors spike` | > 20 uncaught errors in 15 min | warning |
+| Database | `[stashly-web] Database errors` | > 5 failed Firestore calls in 10 min | critical |
+| Database | `[stashly-web] Slow database queries` | Firestore p95 > 1 s for 15 min | warning |
+| Network | `[stashly-web] Outside services failing` | > 10 timeouts / 5xx / 429 from outside APIs in 15 min | warning |
+| Compute | `[stashly-alert-job] High CPU or memory` | a run above 80 % CPU | warning |
+| Database | `[stashly-alert-job] Database errors` | > 3 failed Firestore calls in a run | critical |
+| Delivery | `[stashly-alert-job] Push send failures` | > 10 failed pushes in a run | critical |
+| Availability | `[stashly-alert-job] No run for 26 hours` | no run summary at all (**loss of signal**) | critical |
+
+## Dashboards
+
+**New Relic: `Stashly – production overview`**, generated by
+[`newrelic/dashboard.py`](newrelic/dashboard.py) (create or update in place):
+
+- **Overview** (10 panels): AI answers vs failures, AI latency, backup-model rate, failure kinds,
+  notifications per run, last job run, website errors, app vs browser use, agent decisions, time to triage.
+- **Infrastructure** (15 panels), test traffic excluded:
+  - *Health at a glance:* Firestore p95 latency, slow queries ≥ 1 s, database errors, outside-service error rate (colour thresholds).
+  - *Database:* p95 latency by collection, slowest queries table (max/p95/calls/docs), errors by collection and Firestore code, the job's per-collection p95.
+  - *Compute:* job CPU %, peak memory, run time vs CPU time.
+  - *Network:* p95 latency per outside service (Gemini, New Relic, GitHub, Jira, Cloudinary, Open Food Facts), FCM push latency, calls by HTTP status, timeouts/5xx/429 over time.
+
+**Grafana:** the Overview panels are also generated as a Grafana dashboard
+(`grafana/build_dashboard.py`, Infinity data source → NerdGraph) from the same definitions.
+
+## What is instrumented
+
+No emails, names, item names, document ids or push tokens; only event names, timings, counts and error codes.
+
+| Service | Events | Key fields |
+| --- | --- | --- |
+| `stashly-web` | `db_query`, `db_error`, `db_cache_hit` | collection, operation, `ms`, docs returned, `slow`, Firestore error `code` |
+| `stashly-web` | `dependency`, `dependency_error` | target (Cloudinary, Open Food Facts), `ms`, HTTP `status` |
+| `stashly-web` | `ai_reply`, `ai_error`, `js_error`, `page_view`, push events | model, `ms`, fallback, error kind |
+| `stashly-alert-job` | `db_query_summary`, `db_slow_query`, `db_error` | per collection: calls, p50/p95/max ms, docs read, error class |
+| `stashly-alert-job` | `dependency_summary` (FCM), `job_resources` | push latency; **CPU seconds, CPU %, peak memory MB**, run time |
+| `stashly-alert-job` | `alert_run_summary`, `alert_job_error` | users, notifications sent, dead tokens, failures |
+| `ai-ops-agent` | `triage`, `dependency`, `dependency_error` | decision, confidence, severity, evidence, triage seconds; Gemini/New Relic/GitHub/Jira latency and status |
+
+The website sends through a Cloudflare Pages Function, so the New Relic key never reaches the browser.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
     subgraph Stashly["Stashly (monitored system)"]
-        W["Website<br/>React on Cloudflare Pages"] -->|"/api/telemetry<br/>(Pages Function)"| NRL
-        J["Expiry-alert job<br/>GitHub Actions, 4x/day"] -->|Log API| NRL
+        W["Website<br/>React on Cloudflare Pages<br/>Firestore + API timings"] -->|"/api/telemetry<br/>(Pages Function)"| NRL
+        J["Expiry-alert job<br/>GitHub Actions, 4x/day<br/>Firestore, FCM, CPU, memory"] -->|Log API| NRL
     end
 
-    NRL[("New Relic<br/>Logs (EU)")] --> NRA["New Relic alert conditions<br/>(alerts as code)"]
-    NRL --> G["Grafana Cloud<br/>dashboards (as code)"]
+    NRL[("New Relic<br/>Logs (EU)")] --> NRA["10 alert conditions<br/>(alerts as code)"]
+    NRL --> G["Dashboards as code<br/>New Relic + Grafana"]
     NRA -->|"webhook + X-Webhook-Token"| A
     J -->|"on failure: POST /webhook"| A
 
@@ -160,45 +227,6 @@ scripts/demo_incident.sh     send a realistic test alert
 docs/                        architecture, setup, deploy, runbook, interview guide
 .github/workflows/           CI on every PR (types, tests, bundle; Python tools)
 ```
-
-## Observability: what Stashly sends
-
-No emails, names, item names or push tokens; only event names, counts, timings and error kinds.
-
-| Service | Event | Fields |
-| --- | --- | --- |
-| `stashly-web` | `ai_reply` | `feature` (chat/routine/declutter), `model`, `ms`, `fallback` |
-| `stashly-web` | `ai_error` | `feature`, `kind` (timeout/app_check/quota/overloaded/network/other), `ms` |
-| `stashly-web` | `js_error`, `page_view`, `push_enabled`, `push_error`, `routine_built`, `declutter_run` | small, allow-listed attributes |
-| `stashly-alert-job` | `alert_run_summary` | `users_processed`, `notifications_sent`, `items_checked`, `dead_tokens`, `send_failures`, `save_failures`, `duration_s` |
-| `stashly-alert-job` | `alert_job_error` | `stage`, `error.class`, `error.message` (300 chars) |
-| `ai-ops-agent` | `triage` | `status`, `service`, `severity_score`, `confidence`, `evidence_items`, `triage_seconds`, `jira_issue` |
-
-The website sends through a Cloudflare Pages Function so the New Relic key never reaches the browser.
-
-## Alert rules
-
-Defined in [`newrelic/alerts.py`](newrelic/alerts.py). Each name starts with the service, so the agent knows what to investigate.
-
-| Condition | Fires when | Priority |
-| --- | --- | --- |
-| `[stashly-web] AI failures` | > 5 failed AI answers in 10 min | critical |
-| `[stashly-web] AI slow (backup model used a lot)` | > 50 % of answers needed the backup model in 30 min | warning |
-| `[stashly-web] JavaScript errors spike` | > 20 uncaught errors in 15 min | warning |
-| `[stashly-alert-job] Push send failures` | > 10 failed sends in a run | critical |
-| `[stashly-alert-job] No run for 26 hours` | no run summary at all (loss of signal) | critical |
-
-## Dashboards
-
-**New Relic:** `Stashly – production overview`, created and updated by
-[`newrelic/dashboard.py`](newrelic/dashboard.py) (NerdGraph `dashboardCreate` / `dashboardUpdate`,
-idempotent by name).
-
-**Grafana:** `grafana/stashly-overview.json` (generated by `grafana/build_dashboard.py`): AI answers vs failures,
-answer time, backup-model rate, failure kinds, notifications per run, last job run, website errors,
-home-screen app vs browser usage, agent decisions and time to triage. Grafana reads New Relic
-through the Infinity data source (NerdGraph). Both use the same 10 panel definitions, so they never
-drift. Setup: [`docs/setup.md`](docs/setup.md#grafana).
 
 ## Running locally
 
