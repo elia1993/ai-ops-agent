@@ -36,7 +36,8 @@ NAME = "Stashly – production overview"
 VIZ = {"timeseries": "viz.line", "stat": "viz.billboard", "piechart": "viz.pie"}
 COLUMNS, WIDTH, HEIGHT = 3, 4, 3
 
-LOG = "FROM Log WHERE"
+# Drills and test probes (drill = true) are excluded from every infrastructure panel
+LOG = "FROM Log WHERE drill IS NULL AND"
 WEB = f"{LOG} `service.name` = 'stashly-web'"
 JOB = f"{LOG} `service.name` = 'stashly-alert-job'"
 DEPS = f"{LOG} event IN ('dependency', 'dependency_error')"
@@ -54,8 +55,8 @@ INFRA = [
     ),
     (
         "Slow queries ≥ 1 s (24 h)",
-        f"SELECT count(*) AS 'slow queries' {LOG} (event = 'db_query' AND slow IS TRUE) "
-        "OR event = 'db_slow_query' SINCE 1 day ago",
+        f"SELECT count(*) AS 'slow queries' {LOG} ((event = 'db_query' AND slow IS TRUE) "
+        "OR event = 'db_slow_query') SINCE 1 day ago",
         "viz.billboard",
         3,
         3,
