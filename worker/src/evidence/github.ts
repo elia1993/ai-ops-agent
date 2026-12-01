@@ -45,7 +45,7 @@ export async function collect(alert: Alert, s: Settings): Promise<EvidenceItem[]
       link: `https://github.com/${repo}/commits`,
     })
   } catch (e) {
-    items.push({ source: 'github', title: `Recent commits (failed: ${(e as Error).name})`, detail: '' })
+    items.push({ source: 'github', title: 'Recent commits (failed)', detail: String((e as Error).message ?? e).slice(0, 200) })
   }
   if (alert.github_run_id) {
     try {
@@ -58,7 +58,7 @@ export async function collect(alert: Alert, s: Settings): Promise<EvidenceItem[]
         link: `https://github.com/${repo}/actions/runs/${alert.github_run_id}`,
       })
     } catch (e) {
-      items.push({ source: 'github', title: `Workflow run (failed: ${(e as Error).name})`, detail: '' })
+      items.push({ source: 'github', title: 'Workflow run (failed)', detail: String((e as Error).message ?? e).slice(0, 200) })
     }
   }
   return items

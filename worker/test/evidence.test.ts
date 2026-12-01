@@ -19,7 +19,7 @@ describe('New Relic evidence', () => {
       ['api.eu.newrelic.com', (_u, init) => {
         n++
         const nrql = JSON.parse(String(init.body)).variables.nrql as string
-        if (nrql.includes('FACET coalesce')) return jsonResponse({ errors: [{ message: 'bad query' }] })
+        if (nrql.includes('FACET event, kind')) return jsonResponse({ errors: [{ message: 'bad query' }] })
         return jsonResponse({ data: { actor: { account: { nrql: { results: nrql.includes("level = 'error'") ? [{ message: 'web ai_error', kind: 'timeout' }] : [] } } } } })
       }],
     ])
