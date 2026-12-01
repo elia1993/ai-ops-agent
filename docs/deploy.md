@@ -33,17 +33,20 @@ npx wrangler deploy        # prints https://ai-ops-agent.<subdomain>.workers.dev
 curl https://ai-ops-agent.<subdomain>.workers.dev/health
 ```
 
-## 4. Automatic deploys from GitHub
+## 4. Automatic deploys (Cloudflare Workers Builds)
 
-Repository → Settings → Secrets and variables → Actions:
+The Worker is connected to this repository in Cloudflare: Workers & Pages → ai-ops-agent →
+Settings → Builds.
 
-| Kind | Name | Value |
-| --- | --- | --- |
-| Secret | `CLOUDFLARE_API_TOKEN` | Cloudflare → My Profile → API Tokens → *Edit Cloudflare Workers* template |
-| Variable | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare dashboard → Workers & Pages → Account ID |
-| Variable | `AGENT_URL` | the `workers.dev` URL from step 3 |
+| Setting | Value |
+| --- | --- |
+| Repository / branch | `elia1993/ai-ops-agent` / `main` |
+| Path | `/worker` |
+| Build command | `npm ci && npx tsc --noEmit && npx vitest run` (a failing test stops the deploy) |
+| Deploy command | `npx wrangler deploy` |
+| Token | a dedicated build token, managed by Cloudflare (never stored in GitHub) |
 
-`deploy.yml` then runs after CI passes on `main` and smoke-tests `/health`.
+Every merge to `main` builds, tests and deploys. GitHub Actions CI still runs on every PR.
 
 ## Rollback
 

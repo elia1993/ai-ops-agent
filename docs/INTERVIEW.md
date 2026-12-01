@@ -144,8 +144,9 @@ alert-rule definitions. CI runs type checks, tests, a Worker bundle and the Pyth
 (`.github/workflows/ci.yml`).
 
 **How is it deployed?**
-Merging to main triggers `deploy.yml` after CI passes: `wrangler deploy` to Cloudflare Workers,
-then a `/health` smoke test. Runtime secrets live in Cloudflare, not GitHub; rollback is one command.
+GitHub Actions runs CI on every PR. Cloudflare Workers Builds is connected to the repo: each merge
+to `main` runs the type check and tests again and only then `wrangler deploy`. No deploy credential
+lives in GitHub; runtime secrets live in Cloudflare; rollback is one command (`wrangler rollback`).
 
 **Why are alerts and dashboards in code?**
 Reviewed in PRs, reproducible in a new account, and the names follow a convention
