@@ -158,7 +158,7 @@ grafana/                     dashboard generator + generated JSON
 tests/                       tests for the alert rules (Python)
 scripts/demo_incident.sh     send a realistic test alert
 docs/                        architecture, setup, deploy, runbook, interview guide
-.github/workflows/           CI (types, tests, bundle; Python tools) and deploy to Cloudflare
+.github/workflows/           CI on every PR (types, tests, bundle; Python tools)
 ```
 
 ## Observability: what Stashly sends
@@ -212,9 +212,10 @@ curl 127.0.0.1:8787/health
 
 ## Deployment
 
-Cloudflare Workers (free plan). `deploy.yml` deploys `main` after CI passes with
-`cloudflare/wrangler-action`, then smoke-tests `/health`. Runtime secrets are stored in Cloudflare
-(`wrangler secret put`), never in the repo. One-time setup: [`docs/deploy.md`](docs/deploy.md).
+Cloudflare Workers (free plan), deployed by **Cloudflare Workers Builds**: every merge to `main`
+runs the type check and tests and, if they pass, `wrangler deploy`. No deploy credentials live in
+GitHub. Runtime secrets are stored in Cloudflare (`wrangler secret put`). One-time setup:
+[`docs/deploy.md`](docs/deploy.md).
 
 ## API
 
