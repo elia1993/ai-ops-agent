@@ -10,7 +10,7 @@ def test_every_condition_names_its_service_for_the_agent():
     import re
 
     for c in alerts.CONDITIONS:
-        assert re.match(r"^\[(stashly-web|stashly-alert-job)\] ", c["name"]), c["name"]
+        assert re.match(r"^\[(stashly-web|stashly-android|stashly-alert-job)\] ", c["name"]), c["name"]
         assert c["operator"] in ("ABOVE", "BELOW") and c["why"]
 
 

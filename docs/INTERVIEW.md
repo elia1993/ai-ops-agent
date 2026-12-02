@@ -11,7 +11,7 @@ Read the code alongside this; every answer points at a file.
 
 > "I run a real product, Stashly: an Android app and a website with real users. I built its
 > whole production-monitoring side. Every database call, outside API call and background job
-> reports latency, errors and resource use to New Relic. I wrote ten alert rules as code (database
+> reports latency, errors and resource use to New Relic. I wrote twelve alert rules as code (database
 > errors, slow queries, CPU, failing outside services, loss of signal) and dashboards for product
 > health and infrastructure. When an alert fires, an AI agent I built investigates it automatically
 > and opens a Jira ticket with the root cause and evidence. And the monitoring paid off: it found a
@@ -212,7 +212,7 @@ Auto-resolve only records a decision; there is no safe remediation yet. And the 
 | Fact | Value |
 | --- | --- |
 | Alert rules | 10 (AI, frontend, database ×2, network, compute, delivery, job DB, loss of signal) |
-| Dashboard | 2 pages, 25 panels (Overview + Infrastructure: database, compute, network) |
+| Dashboard | 2 pages, 27 panels (Overview + Infrastructure: database, compute, network) |
 | Slow-query fix | spot page 20 → 11 Firestore calls (−45 %), 8.2 s → 4.1 s DB time (−50 %) |
 | Firestore p95 found | ~504 ms; worst query 1.1 s (`locations`) |
 | Alert → Jira ticket | about a minute, no human step (drill → KAN-13) |

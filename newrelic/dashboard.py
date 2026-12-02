@@ -40,6 +40,7 @@ COLUMNS, WIDTH, HEIGHT = 3, 4, 3
 LOG = "FROM Log WHERE drill IS NULL AND"
 WEB = f"{LOG} `service.name` = 'stashly-web'"
 JOB = f"{LOG} `service.name` = 'stashly-alert-job'"
+APP = f"{LOG} `service.name` = 'stashly-android'"
 # Request/response services (website + agent). FCM has its own panel: the push
 # job's expected dead-token answers (UnregisteredError) are cleanup, not outages.
 DEPS = f"{LOG} event IN ('dependency', 'dependency_error') AND `service.name` != 'stashly-alert-job'"
@@ -99,8 +100,8 @@ INFRA = [
         None,
     ),
     (
-        "Database errors over time (website + alert job)",
-        f"SELECT count(*) AS 'db errors' {LOG} event = 'db_error' TIMESERIES 1 hour SINCE 7 days ago",
+        "Database errors over time (website, Android app, alert job)",
+        f"SELECT count(*) {LOG} event = 'db_error' FACET `service.name` TIMESERIES 1 hour SINCE 7 days ago",
         "viz.line",
         6,
         3,
@@ -110,6 +111,24 @@ INFRA = [
         "Alert job: Firestore p95 per collection (ms, worst run)",
         f"SELECT max(p95_ms) AS 'p95 ms' {JOB} AND event = 'db_query_summary' FACET target SINCE 7 days ago",
         "viz.bar",
+        6,
+        3,
+        None,
+    ),
+    # ---- Android app (errors reported by the app itself)
+    (
+        "Android app: errors over time",
+        f"SELECT count(*) {APP} AND event IN ('db_error', 'app_error') FACET event TIMESERIES 1 hour SINCE 7 days ago",
+        "viz.line",
+        6,
+        3,
+        None,
+    ),
+    (
+        "Android app: failing steps (database step / error code / app version)",
+        f"SELECT count(*) AS 'errors', latest(message) AS 'last message' {APP} AND event IN ('db_error', 'app_error') "
+        "FACET event, target, op, code, type, app_version SINCE 7 days ago LIMIT 20",
+        "viz.table",
         6,
         3,
         None,
