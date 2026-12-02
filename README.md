@@ -19,7 +19,7 @@ model) decide what happens, and opens a Jira ticket with all the evidence, usual
 | | |
 | --- | --- |
 | **Alert rules** | 10, as code (`newrelic/alerts.py`): AI failures, slow AI, JS error spikes, **database errors**, **slow queries (p95 > 1 s)**, **outside services failing**, **high CPU**, push failures, job DB errors, **loss of signal** |
-| **Dashboards** | New Relic, 2 pages / 25 panels, as code (`newrelic/dashboard.py`): product health and **infrastructure** (database, compute, network) |
+| **Dashboards** | New Relic, 2 pages / 27 panels, as code (`newrelic/dashboard.py`): product health and **infrastructure** (database, compute, network) |
 | **Instrumented** | Website (every Firestore call, every outside API), the push-notification job (Firestore, FCM, CPU, memory), and the agent itself (Gemini, New Relic, GitHub, Jira latency) |
 | **Incident response** | New Relic alert → webhook → AI Ops Agent → evidence (NRQL + GitHub) → Gemini root cause → policy → Jira, fully automatic |
 | **Real result** | Monitoring found a repeated-read pattern; the fix cut spot-page database calls **45 %** and database time **50 %** (measured before/after) |
@@ -100,6 +100,8 @@ knows which logs and repository to investigate.
 | AI | `[stashly-web] AI slow (backup model used a lot)` | > 50 % of answers needed the backup model in 30 min | warning |
 | Frontend | `[stashly-web] JavaScript errors spike` | > 20 uncaught errors in 15 min | warning |
 | Database | `[stashly-web] Database errors` | > 5 failed Firestore calls in 10 min | critical |
+| Mobile app | `[stashly-android] Database errors` | any failed Firestore call in the Android app (15 min) | critical |
+| Mobile app | `[stashly-android] App errors spike` | > 5 unexpected app errors in 15 min | warning |
 | Database | `[stashly-web] Slow database queries` | Firestore p95 > 1 s for 15 min | warning |
 | Network | `[stashly-web] Outside services failing` | > 10 timeouts / 5xx / 429 from outside APIs in 15 min | warning |
 | Compute | `[stashly-alert-job] High CPU or memory` | a run above 80 % CPU | warning |
@@ -114,9 +116,10 @@ knows which logs and repository to investigate.
 
 - **Overview** (10 panels): AI answers vs failures, AI latency, backup-model rate, failure kinds,
   notifications per run, last job run, website errors, app vs browser use, agent decisions, time to triage.
-- **Infrastructure** (15 panels), test traffic excluded:
+- **Infrastructure** (17 panels), test traffic excluded:
   - *Health at a glance:* Firestore p95 latency, slow queries ≥ 1 s, database errors, outside-service error rate (colour thresholds).
   - *Database:* p95 latency by collection, slowest queries table (max/p95/calls/docs), errors by collection and Firestore code, the job's per-collection p95.
+  - *Android app:* app errors over time, and a table of failing database steps by Firestore code and app version.
   - *Compute:* job CPU %, peak memory, run time vs CPU time.
   - *Network:* p95 latency per outside service (Gemini, New Relic, GitHub, Jira, Cloudinary, Open Food Facts), FCM push latency, calls by HTTP status, timeouts/5xx/429 over time.
 
@@ -148,7 +151,7 @@ flowchart LR
         J["Expiry-alert job<br/>GitHub Actions, 4x/day<br/>Firestore, FCM, CPU, memory"] -->|Log API| NRL
     end
 
-    NRL[("New Relic<br/>Logs (EU)")] --> NRA["10 alert conditions<br/>(alerts as code)"]
+    NRL[("New Relic<br/>Logs (EU)")] --> NRA["12 alert conditions<br/>(alerts as code)"]
     NRL --> G["Dashboards as code<br/>New Relic + Grafana"]
     NRA -->|"webhook + X-Webhook-Token"| A
     J -->|"on failure: POST /webhook"| A
