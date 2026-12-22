@@ -1,0 +1,12 @@
+# Forwards to New Relic (EU). Create the secret first; it is not in Git:
+#   kubectl -n observability create secret generic otel-collector-secrets \
+#     --from-literal=INGEST_TOKEN="$(openssl rand -hex 32)" --from-literal=BACKEND_API_KEY="$NEW_RELIC_LICENSE_KEY"
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: observability
+resources:
+  - ../../base
+configMapGenerator:
+  - name: otel-collector-env
+    literals:
+      - BACKEND_ENDPOINT=https://otlp.eu01.nr-data.net
