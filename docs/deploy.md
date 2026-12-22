@@ -21,7 +21,7 @@ npx wrangler secret put JIRA_DOMAIN
 npx wrangler secret put JIRA_EMAIL
 npx wrangler secret put JIRA_API_TOKEN
 npx wrangler secret put JIRA_PROJECT_KEY
-npx wrangler secret put WEBHOOK_TOKEN
+npx wrangler secret put WEBHOOK_TOKEN      # required: without it webhooks are refused
 ```
 
 Non-secret settings (`NEW_RELIC_ACCOUNT_ID`, model, guardrail thresholds) are `[vars]` in `wrangler.toml`.
@@ -42,12 +42,18 @@ Settings → Builds.
 | --- | --- |
 | Repository / branch | `elia1993/ai-ops-agent` / `main` |
 | Path | `/worker` |
-| Build command | `npm ci && npx tsc --noEmit && npx vitest run` (a failing test stops the deploy) |
+| Build command | `npm ci && npm run typecheck && npx vitest run` (a failing test stops the deploy) |
 | Deploy command | `npx wrangler deploy` |
 | Token | a dedicated build token, managed by Cloudflare (never stored in GitHub) |
 
 Every merge to `main` builds, tests and deploys. GitHub Actions CI still runs on every PR.
 
+Optional features (tracing, remediation) have their own secrets: see [OBSERVABILITY.md](../OBSERVABILITY.md)
+and [RUNBOOK.md](../RUNBOOK.md).
+
 ## Rollback
+
+**3.1 adds a Durable Object: you cannot roll back from it to 3.0.** See [INFRASTRUCTURE.md](../INFRASTRUCTURE.md#rollback).
+
 
 `npx wrangler rollback` (or Workers & Pages → ai-ops-agent → Deployments → Rollback).

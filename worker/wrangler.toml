@@ -19,11 +19,28 @@ GITHUB_ISSUES = "false"
 AUTO_RESOLVE_MAX_SEVERITY = "3"
 AUTO_RESOLVE_MIN_CONFIDENCE = "0.8"
 DEDUP_MINUTES = "60"
+ENVIRONMENT = "production"
+# Tracing: set the endpoint to switch export on, e.g. https://otlp.eu01.nr-data.net
+# (then: wrangler secret put OTEL_EXPORTER_OTLP_HEADERS  ->  api-key=<license key>)
+OTEL_EXPORTER_OTLP_ENDPOINT = ""
+OTEL_TRACES_SAMPLER_ARG = "1"
+# Remediation: off | dry_run | live. See RUNBOOK.md before changing it.
+REMEDIATION_MODE = "off"
+REMEDIATION_AUTO_APPROVE_LOW_RISK = "false"
 
 # Dedup store, created with `wrangler kv namespace create DEDUP`
 [[kv_namespaces]]
 binding = "DEDUP"
 id = "a7a653545837483d82dda12be3943fb1"
+
+# Remediation plans and audit log (strongly consistent, unlike KV)
+[[durable_objects.bindings]]
+name = "REMEDIATION"
+class_name = "RemediationLedger"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RemediationLedger"]
 
 [observability]
 enabled = true

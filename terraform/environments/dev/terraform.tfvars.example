@@ -1,0 +1,5 @@
+# cp terraform.tfvars.example terraform.tfvars   (git-ignored; no secrets in it)
+cloudflare_account_id = "00000000000000000000000000000000"
+newrelic_account_id   = 8797184
+# agent_url           = "https://ai-ops-agent-dev.<subdomain>.workers.dev"
+# conditions_enabled  = true

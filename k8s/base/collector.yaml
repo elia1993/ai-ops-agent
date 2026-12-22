@@ -1,0 +1,88 @@
+# OpenTelemetry Collector: receives traces from the agent, checks a token,
+# removes anything not on the allow-list, and forwards with retries.
+#
+# No sampling here on purpose: with several replicas, the spans of one trace
+# can arrive at different pods, and neither would see the whole trace. The
+# agent decides instead (worker/src/tracing.ts), where the trace is complete.
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+  bearertokenauth:
+    token: ${env:INGEST_TOKEN}
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+        auth:
+          authenticator: bearertokenauth
+
+processors:
+  # First in the pipeline: refuse data before running out of memory.
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 80
+    spike_limit_percentage: 25
+  # Second line of defence behind the agent's own allow-list. Same keys, plus
+  # resource attributes; worker/test/collector.test.ts keeps the lists equal.
+  redaction:
+    allow_all_keys: false
+    allowed_keys:
+      - service.name
+      - service.version
+      - deployment.environment.name
+      - http.request.method
+      - http.response.status_code
+      - server.address
+      - peer.service
+      - error.type
+      - gen_ai.operation.name
+      - gen_ai.provider.name
+      - gen_ai.request.model
+      - gen_ai.usage.input_tokens
+      - gen_ai.usage.output_tokens
+      - incident.service
+      - incident.source
+      - incident.reported_severity
+      - incident.duplicate
+      - evidence.source
+      - evidence.count
+      - evidence.failed_count
+      - analysis.confidence
+      - analysis.severity_score
+      - analysis.degraded
+      - triage.decision
+      - ticket.system
+      - ticket.key
+      - remediation.action
+      - remediation.risk
+      - remediation.mode
+      - remediation.plan_id
+      - remediation.status
+    blocked_values:
+      - "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"
+      - "(?i)bearer\\s+\\S+"
+    summary: info
+
+exporters:
+  otlp_http:
+    endpoint: ${env:BACKEND_ENDPOINT}
+    headers:
+      api-key: ${env:BACKEND_API_KEY}
+    retry_on_failure:
+      enabled: true
+      max_elapsed_time: 300s
+    # In memory: a pod that dies loses what it had queued. Fine for traces.
+    sending_queue:
+      enabled: true
+      batch:
+        flush_timeout: 2s
+
+service:
+  extensions: [health_check, bearertokenauth]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, redaction]
+      exporters: [otlp_http]

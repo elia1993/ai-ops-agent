@@ -23,12 +23,18 @@ jobs:
           cache: npm
           cache-dependency-path: worker/package-lock.json
       - run: npm ci
+      - name: Known vulnerabilities in what we ship
+        run: npm audit --omit=dev --audit-level=high
       - name: Type check
-        run: npx tsc --noEmit
+        run: npm run typecheck
       - name: Tests
         run: npx vitest run
       - name: Bundle (dry-run deploy)
         run: npx wrangler deploy --dry-run --outdir dist
+      - name: Integration test (real Workers runtime, stubbed services)
+        run: npm run test:integration
+      - name: Evaluation harness and gate (rule-based baseline, offline)
+        run: npm run eval
 
   tools:
     name: Alert rules + dashboards (Python)
@@ -45,3 +51,59 @@ jobs:
         run: pytest
       - name: Dashboard JSON is up to date
         run: python grafana/build_dashboard.py && git diff --exit-code grafana/stashly-overview.json
+
+  terraform:
+    name: Terraform (format, validate, test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - name: Format
+        run: terraform fmt -check -recursive -diff
+      - name: Validate and test both environments
+        env:
+          NEW_RELIC_API_KEY: placeholder # the provider refuses to be configured without one; it is never used
+        run: |
+          for e in prod dev; do
+            terraform -chdir=environments/$e init -backend=false -input=false -lockfile=readonly
+            terraform -chdir=environments/$e validate
+            terraform -chdir=environments/$e test
+          done
+      - name: Module tests (mocked provider, no credentials)
+        run: |
+          terraform -chdir=modules/alerting init -backend=false -input=false
+          terraform -chdir=modules/alerting test
+
+  kubernetes:
+    name: Kubernetes (schemas, then a real kind cluster)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - name: Install kubeconform
+        run: |
+          curl -sSfL https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz | tar xz kubeconform
+          sudo mv kubeconform /usr/local/bin/
+      - name: Manifests match the Kubernetes schemas
+        run: |
+          for o in local newrelic; do
+            kubectl kustomize k8s/overlays/$o | kubeconform -strict -summary -
+          done
+      - name: Collector configuration is valid
+        run: |
+          docker run --rm -e INGEST_TOKEN=x -e BACKEND_API_KEY=x -e BACKEND_ENDPOINT=http://localhost:4318 \
+            -v "$PWD/k8s/base/collector.yaml:/c.yaml:ro" otel/opentelemetry-collector-contrib:0.167.0 validate --config=/c.yaml
+      - run: npm ci
+        working-directory: worker
+      - name: Agent -> collector -> Jaeger in kind
+        run: scripts/k8s_smoke.sh

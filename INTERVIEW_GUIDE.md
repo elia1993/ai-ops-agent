@@ -3,6 +3,13 @@
 How to present this project, the questions to expect, and answers you can defend.
 Read the code alongside this; every answer points at a file.
 
+**Three rules**
+
+1. Never claim more than the [evidence table](README.md#what-is-real-and-how-it-was-tested) says. "Tested in kind on every
+   PR, not in production" sounds experienced. A false claim ends the interview.
+2. If you cannot explain a file without notes, do its [learning guide](docs/learning/README.md) first, or don't bring it up.
+3. Lead with your own incident stories. Four years of production support is what most candidates lack.
+
 ---
 
 ## 1. The pitch
@@ -54,6 +61,24 @@ Things that broke while wiring it, and how they were found (good "debugging" ans
 - To create alert rules without ever copying the New Relic key out of Cloudflare, I added a
   temporary token-protected proxy endpoint, ran the scripts through it, and removed it.
 
+## 1c. The upgrade story (version 3.1)
+
+> "I audited my own agent and found that it could lose incidents. It marked an alert as handled before investigating it, so
+> if Gemini failed there was no ticket, and repeats were dropped for an hour. I fixed that first. Then I added tracing, so I
+> can see where each investigation spends its time, an evaluation set to measure the AI, and a remediation framework where
+> code picks the action and a person approves it."
+
+Tell it this way only after you have worked through the code (see section 5). Strong follow-ups, all true:
+- **Cloudflare stops background work after 30 seconds**, and two Gemini attempts could take 50. Now the time is budgeted, and
+  11 s stay reserved for the ticket.
+- **My evaluation found a security hole.** A log line that talked the model into "harmless" could have closed a data-loss
+  incident, because the guardrail read only the model's words.
+- **The first version of the fix had a bug.** The time budget produced a fractional timeout, and the runtime rejected it. An existing
+  end-to-end test caught it.
+
+By role: **SRE** → lost incidents, tracing, runbook. **DevOps** → Terraform adoption, CI with a real cluster. **AI roles** →
+evaluation, injection, why the model does not choose actions.
+
 ## 2. Walk through the architecture (draw this)
 
 ```
@@ -67,7 +92,7 @@ Alert job (GH Actions) ───┼──► New Relic Logs ──► alert cond
                                                           own telemetry ◄───────┘
 ```
 
-Point at files as you go: `worker/src/pipeline.ts` is the whole flow in ~60 lines.
+Point at files as you go: `worker/src/pipeline.ts` is the whole flow in one file.
 
 ---
 
@@ -85,8 +110,9 @@ X, 80 % of answers used the fallback" and cite what it used (`evidence_used`). S
 The model only *recommends* (`can_auto_resolve`). `worker/src/policy.ts` decides: auto-resolve requires
 low reported severity, `severity_score ≤ 3`, `confidence ≥ 0.8`, and no mention of
 security/data loss/outage. Those thresholds are configuration and covered by tests
-(`worker/test/policy.test.ts`). And "auto-resolve" today only records a decision. It never runs
-remediation.
+(`worker/test/policy.test.ts`). The raw logs are checked too, not only the model's words.
+"Auto-resolve" only records a decision. Fixes are separate: chosen by code from an allow-list, approved by a
+person, off by default (`worker/src/remediation/`).
 
 **Why structured output?**
 The result drives code paths. A JSON schema in the request (`responseSchema`) plus validation
@@ -94,8 +120,8 @@ The result drives code paths. A JSON schema in the request (`responseSchema`) pl
 (`worker/src/analyzer.ts`).
 
 **Why REST calls instead of SDKs?**
-Each integration is one `fetch` call: easy to read, easy to fake in tests, and the whole agent
-bundles to ~20 KB. I hit a concrete case: the Google SDK pulled a dependency with no build for my
+Each integration is one `fetch` call: easy to read and easy to fake in tests. OpenTelemetry is the
+exception, because its data model and wire format are the standard I wanted. I hit a concrete case: the Google SDK pulled a dependency with no build for my
 machine; the REST call had none of that.
 
 **How do you avoid duplicate tickets?**
@@ -105,8 +131,9 @@ once-only I'd use a Durable Object.
 
 **What happens if New Relic or GitHub is down during an investigation?**
 Each collector catches its own failure and records "query failed", and the investigation
-continues. Missing integrations are reported in `skipped`. If Gemini itself fails, the failure is
-logged and visible in the agent's telemetry; nothing half-written.
+continues. Missing integrations are reported in `skipped`. If every Gemini model fails, a person gets a
+ticket with the raw evidence, marked `degraded`. If the ticket fails too, the dedup key is released so the
+next notification is investigated again.
 
 ### Monitoring and alerting (expect most questions here)
 
@@ -146,9 +173,9 @@ idempotently through NerdGraph, are reviewed in PRs and tested in CI. A new acco
 ### Observability
 
 **Logs, metrics or traces? Why logs?**
-One ingestion path (the Log API) for everything, and NRQL aggregates logs like metrics
+Logs came first: one ingestion path (the Log API) for everything, and NRQL aggregates logs like metrics
 (`sum(send_failures)`, `average(ms)`, `percentage(...)`). At higher volume I'd send counters as
-metrics to cut cost.
+metrics to cut cost. Version 3.1 adds traces, to see where the time goes inside one investigation.
 
 **How do you detect a job that silently stops?**
 Loss of signal: `[stashly-alert-job] No run for 26 hours` opens an incident when *no*
@@ -173,7 +200,8 @@ move meant rewriting Python → TypeScript; the design and tests carried over on
 ### Delivery
 
 **How is it tested?**
-Offline tests: every `fetch` (Gemini, NerdGraph, GitHub, Jira) is faked, including an NRQL
+82 offline tests, plus the agent in the real Workers runtime and a real Kubernetes cluster in CI. In the offline
+tests every `fetch` (Gemini, NerdGraph, GitHub, Jira) is faked, including an NRQL
 injection attempt, a failing query, the full end-to-end flow with dedup, webhook auth and the
 alert-rule definitions. CI runs type checks, tests, a Worker bundle and the Python tools on every PR
 (`.github/workflows/ci.yml`).
@@ -181,18 +209,30 @@ alert-rule definitions. CI runs type checks, tests, a Worker bundle and the Pyth
 **How is it deployed?**
 GitHub Actions runs CI on every PR. Cloudflare Workers Builds is connected to the repo: each merge
 to `main` runs the type check and tests again and only then `wrangler deploy`. No deploy credential
-lives in GitHub; runtime secrets live in Cloudflare; rollback is one command (`wrangler rollback`).
+lives in GitHub; runtime secrets live in Cloudflare. Rollback is `wrangler rollback`, except across a Durable Object
+change such as 3.1, where Cloudflare does not allow it and I fix forward.
 
 **Why are alerts and dashboards in code?**
 Reviewed in PRs, reproducible in a new account, and the names follow a convention
 (`[service] ...`) that the agent relies on to pick the repo and logs to investigate.
 
+### Terraform, Kubernetes, OpenTelemetry, evaluation, remediation
+
+Each [learning guide](docs/learning/README.md) has its own questions, answers and exercises. The ones to be ready for:
+
+| Question | Short answer |
+| --- | --- |
+| Why isn't the agent on Kubernetes? | A few webhooks a day, all waiting on APIs. Workers is free and needs no operating. The collector is long-lived and holds a queue, so it fits |
+| Why isn't the Worker in Terraform? | Wrangler owns it. Two owners undo each other |
+| How accurate is the AI? | "The harness is done, and the rule-based baseline is 25 %." Then your measured Gemini number, once you have it |
+| Why doesn't the AI choose the fix? | It reads logs that others can write to. Code chooses, a person approves |
+| What if the fix call times out? | Unknown outcome goes to a person. Never retried |
+
 ### Judgement
 
 **What would you change at 100× the traffic?**
 Move investigations onto Cloudflare Queues (retries, backpressure); a Durable Object for dedup;
-metrics instead of logs for counters; sample website events; an evaluation set of past incidents
-to measure prompt/model changes before shipping them.
+metrics instead of logs for counters; sample website events; tail sampling in the collector.
 
 **What was the hardest bug?**
 The AI fallback that never fell back. The Firebase `ChatSession` queues every call behind the
@@ -202,8 +242,8 @@ faster model first because the main one kept hanging. Measured live: before, 60+
 after, an answer from the lighter model.
 
 **What's the weakest part today?**
-Auto-resolve only records a decision; there is no safe remediation yet. And the GitHub evidence is
-"recent commits", not a real diff analysis. Both are listed as next steps.
+The evaluation set is small and mostly constructed, and I have to measure Gemini on it. Remediation has not run on
+a real incident. And the GitHub evidence is "recent commits", not a diff analysis. *(Update this once you have done the first two.)*
 
 ---
 
@@ -211,7 +251,10 @@ Auto-resolve only records a decision; there is no safe remediation yet. And the 
 
 | Fact | Value |
 | --- | --- |
-| Alert rules | 10 (AI, frontend, database ×2, network, compute, delivery, job DB, loss of signal) |
+| Alert rules | 12, for 3 services, one of them loss of signal |
+| Tests | 82 agent, 12 Python, 8 Terraform runs, plus the runtime and cluster tests |
+| Evaluation | 24 scenarios; rules without AI: 25 % root cause |
+| Trace of one incident with a fix | about 20 spans |
 | Dashboard | 2 pages, 27 panels (Overview + Infrastructure: database, compute, network) |
 | Slow-query fix | spot page 20 → 11 Firestore calls (−45 %), 8.2 s → 4.1 s DB time (−50 %) |
 | Firestore p95 found | ~504 ms; worst query 1.1 s (`locations`) |
@@ -222,9 +265,15 @@ Auto-resolve only records a decision; there is no safe remediation yet. And the 
 
 ## 5. How to talk about how it was built
 
+**Version 3.1 (the audit, tracing, Terraform, Kubernetes, evaluation and remediation code) was written by an AI agent from
+your brief.** Say "I reviewed and tested it" only once you have: read the pull request, run the exercises, and made at
+least one change of your own in each part. Then it is true, and you can answer the follow-ups.
+
 Be accurate and confident: *"I designed and run this system, and I built it with an AI coding
 agent (Claude Code): I defined the architecture, made the decisions in the table above, reviewed
 and tested the changes, and debugged the production issues."* Using an AI agent effectively is a
 skill interviewers ask about now; owning the design and being able to explain every file is what
 makes the claim credible. Know `worker/src/pipeline.ts`, `worker/src/policy.ts` and `newrelic/alerts.py`
-well enough to change them live.
+well enough to change them live. For 3.1, add `worker/src/remediation/engine.ts` and `worker/src/tracing.ts`.
+
+A fair test: ask someone to pick a random file and question you for five minutes.

@@ -6,8 +6,6 @@ import { SERVICE_REPOS, type Settings } from '../config'
 import type { Alert, EvidenceItem } from '../types'
 import { timedFetch } from '../net'
 
-export const API = 'https://api.github.com'
-
 export function ghHeaders(s: Settings): Record<string, string> {
   return {
     Accept: 'application/vnd.github+json',
@@ -20,7 +18,7 @@ export function ghHeaders(s: Settings): Record<string, string> {
 export const repoFor = (service: string): string | undefined => SERVICE_REPOS[service]
 
 async function get<T>(s: Settings, path: string): Promise<T> {
-  const r = await timedFetch(s, 'github', `${API}${path}`, { headers: ghHeaders(s) })
+  const r = await timedFetch(s, 'github', `${s.githubUrl}${path}`, { headers: ghHeaders(s) })
   if (!r.ok) throw new Error(`GitHub HTTP ${r.status}`)
   return (await r.json()) as T
 }
@@ -50,7 +48,7 @@ export async function collect(alert: Alert, s: Settings): Promise<EvidenceItem[]
   }
   if (alert.github_run_id) {
     try {
-      const { jobs } = await get<Jobs>(s, `/repos/${repo}/actions/runs/${alert.github_run_id}/jobs`)
+      const { jobs } = await get<Jobs>(s, `/repos/${repo}/actions/runs/${encodeURIComponent(alert.github_run_id)}/jobs`)
       const failed = jobs.flatMap((j) => (j.steps ?? []).filter((st) => st.conclusion === 'failure').map((st) => `job '${j.name}' failed at step '${st.name}'`))
       items.push({
         source: 'github',

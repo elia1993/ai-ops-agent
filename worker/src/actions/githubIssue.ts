@@ -1,6 +1,6 @@
 /** Optional: also open a GitHub issue in the service's repo. */
 import type { Settings } from '../config'
-import { API, ghHeaders, repoFor } from '../evidence/github'
+import { ghHeaders, repoFor } from '../evidence/github'
 import type { Alert, Analysis, EvidenceItem } from '../types'
 import { timedFetch } from '../net'
 
@@ -12,7 +12,7 @@ export async function createIssue(alert: Alert, a: Analysis, evidence: EvidenceI
     `**Root cause (AI, ${Math.round(a.confidence * 100)}% confident):** ${a.root_cause}\n\n` +
     `**Suggested action:** ${a.suggested_action}\n\n**Alert:** \`${alert.service}\` from ${alert.source}, severity ${alert.severity}\n\n` +
     `\`\`\`\n${alert.error_message.slice(0, 1500)}\n\`\`\`\n\n### Evidence\n${ev || '_none_'}\n\n_Opened by the AI Ops Agent._`
-  const r = await timedFetch(s, 'github', `${API}/repos/${repo}/issues`, {
+  const r = await timedFetch(s, 'github', `${s.githubUrl}/repos/${repo}/issues`, {
     method: 'POST',
     headers: { ...ghHeaders(s), 'Content-Type': 'application/json' },
     body: JSON.stringify({ title: `[ai-ops] ${a.summary.slice(0, 100)}`, body, labels: ['ai-ops-agent'] }),

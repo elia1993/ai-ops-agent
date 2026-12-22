@@ -1,0 +1,34 @@
+# kind/minikube: the collector plus Jaeger, so traces can be looked at without any account.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: observability
+resources:
+  - ../../base
+  - jaeger.yaml
+configMapGenerator:
+  - name: otel-collector-env
+    literals:
+      - BACKEND_ENDPOINT=http://jaeger:4318
+secretGenerator:
+  # Throwaway values for a cluster on your own machine. Real ones are never committed.
+  - name: otel-collector-secrets
+    literals:
+      - INGEST_TOKEN=local-only-token
+      - BACKEND_API_KEY=unused-by-jaeger
+images:
+  - name: jaegertracing/jaeger
+    newTag: 2.23.0
+patches:
+  - target:
+      kind: NetworkPolicy
+      name: otel-collector
+    patch: |
+      - op: add
+        path: /spec/egress/-
+        value:
+          to:
+            - podSelector:
+                matchLabels:
+                  app.kubernetes.io/name: jaeger
+          ports:
+            - port: 4318

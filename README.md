@@ -18,13 +18,29 @@ model) decide what happens, and opens a Jira ticket with all the evidence, usual
 
 | | |
 | --- | --- |
-| **Alert rules** | 10, as code (`newrelic/alerts.py`): AI failures, slow AI, JS error spikes, **database errors**, **slow queries (p95 > 1 s)**, **outside services failing**, **high CPU**, push failures, job DB errors, **loss of signal** |
+| **Alert rules** | 12, as code (`newrelic/conditions.json`): AI failures, slow AI, JS error spikes, **database errors**, **slow queries (p95 > 1 s)**, **outside services failing**, **high CPU**, push failures, job DB errors, **loss of signal** |
 | **Dashboards** | New Relic, 2 pages / 27 panels, as code (`newrelic/dashboard.py`): product health and **infrastructure** (database, compute, network) |
 | **Instrumented** | Website (every Firestore call, every outside API), the push-notification job (Firestore, FCM, CPU, memory), and the agent itself (Gemini, New Relic, GitHub, Jira latency) |
 | **Incident response** | New Relic alert → webhook → AI Ops Agent → evidence (NRQL + GitHub) → Gemini root cause → policy → Jira, fully automatic |
 | **Real result** | Monitoring found a repeated-read pattern; the fix cut spot-page database calls **45 %** and database time **50 %** (measured before/after) |
-| **Delivery** | Every merge: CI (type check, tests, lint), then Cloudflare builds, re-tests and deploys automatically. 25 agent tests + tool tests |
+| **Delivery** | Every merge: CI (type check, tests, lint), then Cloudflare builds, re-tests and deploys automatically. 82 agent tests, a run in the real Workers runtime, a real Kubernetes cluster and Terraform tests on every PR |
 | **Cost** | $0: Cloudflare Workers, New Relic, Gemini and Jira free tiers |
+
+## What is real, and how it was tested
+
+| Part | Evidence | Not done |
+| --- | --- | --- |
+| Monitoring, alerts, dashboards, triage → Jira | **In production** (version 3.0) | |
+| Reliability fixes, tracing (3.1) | Unit tests, and the real Workers runtime with stub services | Production traffic |
+| Trace export | A real collector and Jaeger, in CI | Sending to New Relic |
+| Kubernetes collector | A real kind cluster on every PR | No permanent cluster |
+| Terraform | Validated and tested with mocked providers | Never applied to an account |
+| Remediation | Real Workers runtime, stub GitHub API. **Off by default** | No real action executed |
+| AI evaluation | 24 scenarios; rule-based baseline 25 % | **Gemini not measured yet** |
+
+**Guides:** [Architecture](ARCHITECTURE.md) · [Infrastructure](INFRASTRUCTURE.md) · [Observability](OBSERVABILITY.md) ·
+[AI evaluation](AI_EVALUATION.md) · [Security](SECURITY.md) · [Runbook](RUNBOOK.md) ·
+[Interview guide](INTERVIEW_GUIDE.md) · [Learning guides](docs/learning/README.md)
 
 ### The Infrastructure dashboard (real production data)
 
@@ -90,8 +106,8 @@ cause, suggested action, the incident link and every piece of evidence.
 
 ## Alert catalog
 
-All defined in [`newrelic/alerts.py`](newrelic/alerts.py), created idempotently through NerdGraph,
-and routed by one workflow to the agent's webhook. Names start with the service, so the agent
+All defined in [`newrelic/conditions.json`](newrelic/conditions.json), created by Terraform or by
+[`newrelic/alerts.py`](newrelic/alerts.py), and routed by one workflow to the agent's webhook. Names start with the service, so the agent
 knows which logs and repository to investigate.
 
 | Area | Condition | Fires when | Priority |
@@ -170,7 +186,7 @@ flowchart LR
     A -->|its own triage telemetry| NRL
 ```
 
-More detail: [`docs/architecture.md`](docs/architecture.md).
+More detail, with the remediation and tracing parts: [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## How an investigation works
 
@@ -192,11 +208,15 @@ alert ─► 1 dedup ─► 2 evidence ─► 3 AI analysis ─► 4 policy ─�
    clamped before anything acts on it.
 4. **Policy** (`worker/src/policy.ts`): auto-resolve only if the model recommends it **and** the
    reported severity isn't high/critical **and** `severity_score ≤ 3` **and**
-   `confidence ≥ 0.8` **and** the analysis doesn't mention security, data loss or an outage.
+   `confidence ≥ 0.8` **and** neither the analysis nor the raw logs mention topics such as data loss,
+   permission errors or an outage.
    Otherwise escalate, with the reason recorded.
-5. **Act**: escalations open a Jira issue (summary, root cause, confidence, the reason a human
+   If no model answers, the incident is escalated with the raw evidence instead of being lost.
+5. **Propose a fix** (`worker/src/remediation/`, off by default): code matches the alert against three
+   allow-listed actions. A person approves; the agent then executes once, verifies, and rolls back if needed.
+6. **Act**: escalations open a Jira issue (summary, root cause, confidence, the reason a human
    is needed, the alert, and every evidence item) and optionally a GitHub issue.
-6. **Report**: the agent logs its own decision, severity, confidence, evidence count and
+7. **Report**: the agent logs its own decision, severity, confidence, evidence count and
    time-to-triage to New Relic, so the agent is monitored on the same dashboards.
 
 ## Design decisions
@@ -206,9 +226,9 @@ alert ─► 1 dedup ─► 2 evidence ─► 3 AI analysis ─► 4 policy ─�
 | **Evidence first, then AI** | An LLM given only an error string guesses. Given logs, counts and recent commits it can point at a cause and cite it. |
 | **Structured output (JSON schema)** | The response drives code paths; free text can't be trusted to parse. |
 | **Code decides, model recommends** | Guardrails are deterministic, testable and auditable; a hallucination can't close an incident. |
-| **REST calls, no vendor SDKs** | Gemini, NerdGraph, GitHub and Jira are each one `fetch` call: easy to read, mock and test; the whole agent bundles to ~20 KB. |
+| **REST calls, no vendor SDKs** | Gemini, NerdGraph, GitHub and Jira are each one `fetch` call: easy to read, mock and test; OpenTelemetry is the one exception: a standard data model is worth its size (the bundle is 34 KB compressed). |
 | **Cloudflare Workers, not a server** | Free with no card, always on, no cold starts, deployed next to the website. The agent answers the webhook at once (202) and finishes the investigation in `ctx.waitUntil`, so New Relic never times out waiting for Gemini. (v2 ran on Cloud Run; it needed billing enabled.) |
-| **Everything as code** | Alert conditions (`newrelic/alerts.py`) and dashboards (`grafana/build_dashboard.py`) are reviewed in PRs and reproducible. |
+| **Everything as code** | Alert conditions (`newrelic/conditions.json`) and dashboards (`grafana/build_dashboard.py`) are reviewed in PRs and reproducible. |
 | **Each service emits its own telemetry** | The website and the job report from their own repos; this repo is the central platform that watches them. |
 | **Telemetry never breaks the product** | Every sender swallows its own failures; the website function drops events when no key is set. |
 | **Free tier only, no card** | Cloudflare Workers + KV, New Relic (100 GB/month), Grafana Cloud and Gemini all fit in free tiers at this scale. |
@@ -218,7 +238,9 @@ alert ─► 1 dedup ─► 2 evidence ─► 3 AI analysis ─► 4 policy ─�
 ```
 worker/                      the agent (TypeScript, Cloudflare Worker)
   src/index.ts               HTTP: /health, /webhook, /webhook/newrelic, auth, 202 + waitUntil
-  src/pipeline.ts            the investigation flow (dedup → evidence → AI → policy → act → report)
+  src/pipeline.ts            the investigation flow (dedup → evidence → AI → policy → propose → act → report)
+  src/tracing.ts             OpenTelemetry spans, sampling, attribute allow-list, export
+  src/remediation/           allow-listed actions, state machine, Durable Object, API client
   src/analyzer.ts            Gemini REST call with a JSON response schema + validation
   src/policy.ts              guardrails deciding auto-resolve vs escalate
   src/dedup.ts               drops repeats of the same incident (KV with TTL)
@@ -230,14 +252,20 @@ worker/                      the agent (TypeScript, Cloudflare Worker)
   src/actions/githubIssue.ts optional GitHub issue
   src/telemetry.ts           the agent's own logs to New Relic
   test/                      offline tests (every fetch is faked)
+  integration/               the agent in the real Workers runtime, with stub services
+  evals/                     labelled scenarios, scorer, baselines
   wrangler.toml              Worker config (vars, KV binding, observability)
-newrelic/alerts.py           alert policy, conditions, webhook and workflow, as code
+terraform/                   alerting and the dedup store, for prod and dev
+k8s/                         OpenTelemetry Collector (Kustomize: base, local, newrelic)
+newrelic/conditions.json     the 12 alert rules, read by Terraform and alerts.py
+newrelic/alerts.py           creates the same alerts without Terraform
 newrelic/dashboard.py        the New Relic dashboard, as code (same panels as Grafana)
 grafana/                     dashboard generator + generated JSON
 tests/                       tests for the alert rules (Python)
 scripts/demo_incident.sh     send a realistic test alert
-docs/                        architecture, setup, deploy, runbook, interview guide
-.github/workflows/           CI on every PR (types, tests, bundle; Python tools)
+scripts/k8s_smoke.sh         agent → collector → Jaeger in a throwaway kind cluster
+docs/                        setup, deploy, learning guides
+.github/workflows/           CI on every PR; the Gemini evaluation on demand
 ```
 
 ## Running locally
@@ -264,17 +292,25 @@ GitHub. Runtime secrets are stored in Cloudflare (`wrangler secret put`). One-ti
 | `GET` | `/health` | – | liveness + which integrations are configured |
 | `POST` | `/webhook` | `{service, error_message, severity, source, incident_id?, condition_name?, incident_url?, started_at?, github_run_id?}` | generic alerts (e.g. a failed GitHub Actions job) |
 | `POST` | `/webhook/newrelic` | New Relic workflow payload (`issueId`, `title`, `conditionName`, `priority`, `issuePageUrl`, `createdAt`) | New Relic alerts |
+| `GET` | `/remediation`, `/remediation/{id}` | – | plans; one plan with its audit log |
+| `POST` | `/remediation/{id}/approve`, `/reject` | `{actor}` | decide on a plan |
 
-Both POSTs require `X-Webhook-Token` when `WEBHOOK_TOKEN` is set (constant-time comparison).
-They answer `202 accepted` immediately and investigate in the background; add `?wait=1` to get the
+The webhooks require `X-Webhook-Token` (constant-time comparison); without a configured `WEBHOOK_TOKEN` they are
+refused. The remediation API needs its own `X-Approval-Token`.
+Webhooks answer `202 accepted` immediately and investigate in the background; add `?wait=1` to get the
 full `TriageResult` (`status`, `analysis`, `evidence`, `decision_reason`, `jira_issue_key`,
-`github_issue_url`, `skipped`) in the response.
+`github_issue_url`, `trace_id`, `remediation`, `skipped`) in the response.
 
 ## Testing
 
 ```bash
-cd worker && npx tsc --noEmit && npx vitest run     # agent: 21 offline tests
-pytest && ruff check newrelic grafana tests          # alert rules + dashboard tools
+cd worker
+npm run typecheck && npx vitest run      # 82 offline tests
+npm run test:integration                 # the agent in the real Workers runtime (about 40 s)
+npm run eval                             # AI evaluation with the rule-based analyser
+cd .. && pytest && ruff check newrelic grafana tests     # alert rules + dashboard tools
+scripts/k8s_smoke.sh                     # needs Docker, kind, kubectl, jq
+terraform -chdir=terraform/modules/alerting init -backend=false && terraform -chdir=terraform/modules/alerting test
 ```
 
 Covered: guardrails, dedup, NRQL scoping and quoting (incl. an injection attempt), New Relic evidence
@@ -295,7 +331,8 @@ Worker and checks the dashboard JSON is regenerated.
 
 - KV is eventually consistent, so two alerts within a second at different edge locations could both
   pass dedup; a Durable Object would make it strictly once.
-- Auto-resolution records a decision; it doesn't run remediation. Safe, reversible runbooks
-  (e.g. re-run a failed workflow) are the natural next step.
+- Auto-resolve cannot trigger for New Relic alerts, whose issues are always HIGH or CRITICAL and so always go to a
+  person. See [ARCHITECTURE.md](ARCHITECTURE.md#known-limits).
+- Next: measure Gemini, apply Terraform to the dev environment, run remediation in dry-run mode for some weeks.
 - Evidence could add Cloudflare deploy history and Firebase quota metrics.
-- An evaluation set of past incidents would let model or prompt changes be measured before release.
+- Investigations run in the background of the request. A queue would add retries at higher volume.

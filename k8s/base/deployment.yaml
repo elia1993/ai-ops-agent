@@ -1,0 +1,91 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: otel-collector
+automountServiceAccountToken: false # it never talks to the Kubernetes API
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: otel-collector
+  labels:
+    app.kubernetes.io/name: otel-collector
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: otel-collector
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: otel-collector
+    spec:
+      serviceAccountName: otel-collector
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30 # time to flush the queue
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: otel-collector
+      containers:
+        - name: collector
+          image: otel/opentelemetry-collector-contrib
+          args: ["--config=/etc/otel/config.yaml"]
+          env:
+            - name: GOMEMLIMIT
+              value: 200MiB # below the 256Mi limit: collect garbage before the kernel kills the pod
+          envFrom:
+            - configMapRef:
+                name: otel-collector-env # BACKEND_ENDPOINT, set per overlay
+            - secretRef:
+                name: otel-collector-secrets # INGEST_TOKEN, BACKEND_API_KEY
+          ports:
+            - name: otlp-http
+              containerPort: 4318
+            - name: health
+              containerPort: 13133
+          readinessProbe: # fails -> no traffic
+            httpGet:
+              path: /
+              port: health
+            periodSeconds: 5
+          livenessProbe: # fails for 30 s -> restart
+            httpGet:
+              path: /
+              port: health
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: config
+              mountPath: /etc/otel
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: otel-collector-config

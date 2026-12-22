@@ -17,6 +17,8 @@ Every integration is optional; `/health` shows which are active. Agent secrets a
 
 ## 2. Alert rules
 
+With this script, or with Terraform ([INFRASTRUCTURE.md](../INFRASTRUCTURE.md)). Not both for the same account.
+
 ```bash
 export NEW_RELIC_USER_KEY=...  NEW_RELIC_ACCOUNT_ID=8797184
 python newrelic/alerts.py --dry-run          # shows what would be created

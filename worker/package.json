@@ -1,18 +1,28 @@
 {
   "name": "ai-ops-agent-worker",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p evals",
+    "test:integration": "node integration/run.mjs",
+    "eval": "esbuild evals/run.ts --bundle --platform=node --format=esm --log-level=error --outfile=node_modules/.cache/eval.mjs && node node_modules/.cache/eval.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261129.1",
+    "@types/node": "22.20.8",
+    "esbuild": "0.28.2",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2",
     "wrangler": "^4.169.1"
+  },
+  "dependencies": {
+    "@opentelemetry/api": "1.10.0",
+    "@opentelemetry/otlp-transformer": "0.303.0",
+    "@opentelemetry/resources": "3.2.0",
+    "@opentelemetry/sdk-trace": "3.2.0"
   }
 }
