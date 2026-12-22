@@ -2,11 +2,18 @@ import * as github from '../src/evidence/github'
 import * as newrelic from '../src/evidence/newrelic'
 import type { Alert } from '../src/types'
 import { jsonResponse, mockFetch, settings } from './helpers'
+// one NerdGraph call per evidence query
+const QUERIES = Object.keys(newrelic.queriesFor({ service: 's', error_message: '', severity: '', source: '' })).length
 
 const ALERT: Alert = { service: 'stashly-web', error_message: 'AI failures', severity: 'critical', source: 'newrelic' }
 afterEach(() => vi.unstubAllGlobals())
 
 describe('New Relic evidence', () => {
+  it('has evidence for alerts on info-level events: slow queries and job CPU', () => {
+    const q = newrelic.queriesFor({ ...ALERT, service: 'stashly-alert-job' })
+    expect(q['Database latency by collection (last 30 min)']).toMatch(/event IN \('db_query', 'db_slow_query', 'db_query_summary'\)/)
+    expect(q['Job CPU and memory (last runs)']).toContain("event = 'job_resources'")
+  })
   it('scopes every query to the service and quotes it (injection attempt)', () => {
     for (const q of Object.values(newrelic.queriesFor({ ...ALERT, service: "evil' OR 1=1" }))) {
       expect(q).toContain("`service.name` = 'evil\\' OR 1=1'")
@@ -24,7 +31,7 @@ describe('New Relic evidence', () => {
       }],
     ])
     const items = await newrelic.collect(ALERT, settings())
-    expect(n).toBe(4)
+    expect(n).toBe(QUERIES)
     expect((calls[0].init.headers as Record<string, string>)['API-Key']).toBe('test-nr')
     expect(items.find((i) => i.title.startsWith('Error logs'))?.detail).toContain('kind=timeout')
     expect(items.some((i) => i.title.includes('query failed'))).toBe(true)

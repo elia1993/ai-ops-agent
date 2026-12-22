@@ -43,7 +43,10 @@ const SERVICE_IN_TITLE = /\[([a-z0-9-]+)\]/
 
 /** New Relic payload -> Alert. Condition names start with "[service]". */
 export function alertFromNewRelic(p: Record<string, unknown>): Alert {
-  const title = String(p.conditionName ?? p.title ?? 'New Relic alert')
+  // Without a condition name or title there is nothing to investigate: no service, no logs to query.
+  if (!p || typeof p !== 'object' || Array.isArray(p)) throw new Error('expected a JSON object')
+  if (typeof p.conditionName !== 'string' && typeof p.title !== 'string') throw new Error('conditionName or title is required')
+  const title = String(p.conditionName ?? p.title)
   return {
     service: SERVICE_IN_TITLE.exec(title)?.[1] ?? 'unknown',
     error_message: String(p.title ?? title),

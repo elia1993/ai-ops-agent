@@ -58,7 +58,7 @@ sequenceDiagram
     A-->>NR: 202, work continues in the background
     A->>A: dedup (KV), start trace
     par evidence
-        A->>NR: 4 NRQL queries
+        A->>NR: 6 NRQL queries
     and
         A->>A: GitHub commits, failed step
     end
@@ -125,6 +125,7 @@ sequenceDiagram
   CRITICAL issues ([New Relic FAQ, in Japanese](https://newrelic.com/jp/blog/how-to-relic/faq-workflow-1)),
   and policy always escalates those. That is safe, but the feature only applies to other alert sources.
 - KV dedup is eventually consistent: two alerts within seconds in different regions can both pass.
-- Evidence covers the last 30 minutes, so a job that runs four times a day often shows only run summaries.
+- Evidence covers the last 30 minutes, so for the alert job (scheduled 4 times a day, started about 1.4 times a day by GitHub) it often shows only run summaries and resource use.
+- GitHub delays and drops scheduled runs: up to 54 h between runs in Nov–Dec 2026. See [OBSERVABILITY.md](OBSERVABILITY.md#found-not-fixed-github-does-not-keep-the-jobs-schedule).
 - If a background investigation is cancelled by the platform, no code runs to release its dedup key.
   The time budget makes that unlikely; a queue would rule it out.
