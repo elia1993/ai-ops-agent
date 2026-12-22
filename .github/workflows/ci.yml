@@ -71,16 +71,9 @@ jobs:
           NEW_RELIC_API_KEY: placeholder # the provider refuses to be configured without one; it is never used
         run: |
           for e in prod dev; do
-            terraform -chdir=environments/$e init -backend=false -input=false
+            terraform -chdir=environments/$e init -backend=false -input=false -lockfile=readonly
             terraform -chdir=environments/$e validate
             terraform -chdir=environments/$e test
-          done
-      - name: TEMP lock files
-        if: always()
-        run: |
-          for e in prod dev; do
-            terraform -chdir=environments/$e providers lock -platform=linux_amd64 -platform=darwin_arm64 -platform=darwin_amd64 >/dev/null
-            echo "LOCK-$e $(base64 -w0 environments/$e/.terraform.lock.hcl)"
           done
       - name: Module tests (mocked provider, no credentials)
         run: |

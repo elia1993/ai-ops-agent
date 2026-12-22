@@ -177,6 +177,13 @@ describe('verification, rollback and crashes', () => {
     for (let i = 0; i < LIMITS.unhealthyAfter; i++) await q.engine.tick()
     expect(await q.status()).toBe('needs_human')
   })
+  it('has stored "executing" before the side effect happens', async () => {
+    let stored: string | undefined
+    const r = rig({ execute: async () => { stored = (await r.engine.list())[0].status } })
+    const { id } = (await r.engine.propose(ALERT))!
+    await r.engine.approve(id, 'human:a')
+    expect(stored).toBe('executing')
+  })
   it('never executes again after a crash mid-execution', async () => {
     const r = await executed()
     const plan = (await r.engine.get(r.id))!

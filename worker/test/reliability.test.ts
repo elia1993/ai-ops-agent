@@ -60,6 +60,17 @@ describe('time budget', () => {
     expect(seen).toHaveLength(2)
   })
 
+  it('opens the ticket without waiting for a slow remediation proposal', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    mockFetch([...evidenceRoutes, gemini(), ['atlassian', () => jsonResponse({ key: 'KAN-3' }, 201)]])
+    const REMEDIATION = { idFromName: () => 'id', get: () => ({ fetch: () => new Promise(() => {}) }) } as unknown as DurableObjectNamespace
+    const run = investigate(ALERT, settings({ REMEDIATION_MODE: 'live' }), { REMEDIATION })
+    await vi.advanceTimersByTimeAsync(5_000)
+    const r = await run
+    expect(r.jira_issue_key).toBe('KAN-3')
+    expect(r.skipped).toContain('remediation (TimeoutError)')
+  })
+
   it('puts a timeout on every outside call', async () => {
     const calls = mockFetch([...evidenceRoutes, gemini(), ['atlassian', () => jsonResponse({ key: 'K' }, 201)]])
     await investigate(ALERT, settings(), {})
