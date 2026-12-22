@@ -11,10 +11,15 @@ Creates or updates, idempotently by name:
 Usage (needs a User key; nothing is created with --dry-run):
     NEW_RELIC_USER_KEY=... NEW_RELIC_ACCOUNT_ID=... AGENT_URL=https://... \
     WEBHOOK_TOKEN=... python newrelic/alerts.py [--dry-run]
+
+    python newrelic/alerts.py --print-tfvars   # ids of what exists, for the Terraform import
+
+Use either this script or terraform/ for an account, not both: see INFRASTRUCTURE.md.
 """
 
 import json
 import os
+import pathlib
 import sys
 
 import httpx
@@ -22,118 +27,10 @@ import httpx
 GRAPHQL = os.environ.get("NEW_RELIC_GRAPHQL_URL", "https://api.eu.newrelic.com/graphql")
 POLICY = "Stashly"
 
-# name, NRQL, operator, threshold, window (s), extra
-CONDITIONS = [
-    {
-        "name": "[stashly-web] AI failures",
-        "nrql": "SELECT count(*) FROM Log WHERE `service.name` = 'stashly-web' AND event = 'ai_error'",
-        "operator": "ABOVE",
-        "threshold": 5,
-        "window": 600,
-        "priority": "CRITICAL",
-        "why": "More than 5 AI answers failed in 10 minutes (chat, routine or declutter).",
-    },
-    {
-        "name": "[stashly-web] AI slow (backup model used a lot)",
-        "nrql": "SELECT percentage(count(*), WHERE fallback IS TRUE) FROM Log WHERE `service.name` = 'stashly-web' AND event = 'ai_reply'",
-        "operator": "ABOVE",
-        "threshold": 50,
-        "window": 1800,
-        "priority": "WARNING",
-        "why": "Over half of AI answers needed the backup model in 30 minutes: the main model is hanging.",
-    },
-    {
-        "name": "[stashly-web] JavaScript errors spike",
-        "nrql": "SELECT count(*) FROM Log WHERE `service.name` = 'stashly-web' AND event = 'js_error'",
-        "operator": "ABOVE",
-        "threshold": 20,
-        "window": 900,
-        "priority": "WARNING",
-        "why": "More than 20 uncaught website errors in 15 minutes.",
-    },
-    {
-        "name": "[stashly-alert-job] Push send failures",
-        "nrql": "SELECT sum(send_failures) FROM Log WHERE `service.name` = 'stashly-alert-job' AND event = 'alert_run_summary'",
-        "operator": "ABOVE",
-        "threshold": 10,
-        "window": 3600,
-        "priority": "CRITICAL",
-        "why": "A run failed to send more than 10 notifications.",
-    },
-    {
-        "name": "[stashly-web] Database errors",
-        "nrql": "SELECT count(*) FROM Log WHERE `service.name` = 'stashly-web' AND event = 'db_error'",
-        "operator": "ABOVE",
-        "threshold": 5,
-        "window": 600,
-        "priority": "CRITICAL",
-        "why": "More than 5 Firestore calls failed in 10 minutes (permission, quota or availability errors).",
-    },
-    {
-        "name": "[stashly-android] Database errors",
-        "nrql": "SELECT count(*) FROM Log WHERE `service.name` = 'stashly-android' AND event = 'db_error' AND drill IS NULL",
-        "operator": "ABOVE",
-        "threshold": 0,
-        "window": 900,
-        "priority": "CRITICAL",
-        "why": "A Firestore call in the Android app failed (for example permission-denied after a rules change): a user action did not complete.",
-    },
-    {
-        "name": "[stashly-android] App errors spike",
-        "nrql": "SELECT count(*) FROM Log WHERE `service.name` = 'stashly-android' AND event = 'app_error' AND drill IS NULL",
-        "operator": "ABOVE",
-        "threshold": 5,
-        "window": 900,
-        "priority": "WARNING",
-        "why": "More than 5 unexpected app errors in 15 minutes, likely a crash or broken screen in a release.",
-    },
-    {
-        "name": "[stashly-web] Slow database queries",
-        "nrql": "SELECT percentile(ms, 95) FROM Log WHERE `service.name` = 'stashly-web' AND event = 'db_query'",
-        "operator": "ABOVE",
-        "threshold": 1000,
-        "window": 900,
-        "priority": "WARNING",
-        "why": "Firestore p95 latency above 1 second for 15 minutes: pages feel slow.",
-    },
-    {
-        "name": "[stashly-web] Outside services failing",
-        "nrql": "SELECT count(*) FROM Log WHERE `service.name` = 'stashly-web' AND event = 'dependency_error'",
-        "operator": "ABOVE",
-        "threshold": 10,
-        "window": 900,
-        "priority": "WARNING",
-        "why": "More than 10 failed calls (timeouts, 5xx, 429) to Cloudinary or Open Food Facts in 15 minutes.",
-    },
-    {
-        "name": "[stashly-alert-job] High CPU or memory",
-        "nrql": "SELECT max(cpu_pct) FROM Log WHERE `service.name` = 'stashly-alert-job' AND event = 'job_resources'",
-        "operator": "ABOVE",
-        "threshold": 80,
-        "window": 3600,
-        "priority": "WARNING",
-        "why": "A run used more than 80 % CPU: the job is CPU-bound and will slow down as users grow.",
-    },
-    {
-        "name": "[stashly-alert-job] Database errors",
-        "nrql": "SELECT count(*) FROM Log WHERE `service.name` = 'stashly-alert-job' AND event = 'db_error'",
-        "operator": "ABOVE",
-        "threshold": 3,
-        "window": 3600,
-        "priority": "CRITICAL",
-        "why": "Firestore calls failed during a run, so some users may not get their expiry reminders.",
-    },
-    {
-        "name": "[stashly-alert-job] No run for 26 hours",
-        "nrql": "SELECT count(*) FROM Log WHERE `service.name` = 'stashly-alert-job' AND event = 'alert_run_summary'",
-        "operator": "BELOW",
-        "threshold": 1,
-        "window": 3600,
-        "priority": "CRITICAL",
-        "expiration": 93600,  # loss of signal: no summary at all for 26 h opens an incident
-        "why": "The scheduled expiry-alert job stopped running (GitHub skipped it, or it fails before reporting).",
-    },
-]
+# The rules live in conditions.json so that Terraform (terraform/modules/alerting)
+# and this script can never disagree about them. Each has: key, name, nrql,
+# operator, threshold, window (s), priority, why, and optionally expiration (s).
+CONDITIONS = json.loads((pathlib.Path(__file__).parent / "conditions.json").read_text(encoding="utf-8"))
 
 
 class NerdGraph:
@@ -152,7 +49,7 @@ class NerdGraph:
         return body["data"]
 
 
-def ensure_policy(ng: NerdGraph) -> str | None:
+def find_policy(ng: NerdGraph) -> str | None:
     found = ng(
         """query($a:Int!,$n:String){actor{account(id:$a){alerts{policiesSearch(searchCriteria:{name:$n}){policies{id name}}}}}}""",
         {"a": ng.account, "n": POLICY},
@@ -160,6 +57,12 @@ def ensure_policy(ng: NerdGraph) -> str | None:
     for p in found["actor"]["account"]["alerts"]["policiesSearch"]["policies"]:
         if p["name"] == POLICY:
             return p["id"]
+    return None
+
+
+def ensure_policy(ng: NerdGraph) -> str | None:
+    if existing := find_policy(ng):
+        return existing
     made = ng(
         """mutation($a:Int!,$p:AlertsPolicyInput!){alertsPolicyCreate(accountId:$a,policy:$p){id}}""",
         {"a": ng.account, "p": {"name": POLICY, "incidentPreference": "PER_CONDITION"}},
@@ -194,14 +97,28 @@ def condition_input(c: dict) -> dict:
     return cond
 
 
+def find_conditions(ng: NerdGraph, policy_id: str | None) -> dict[str, str]:
+    """Existing condition ids by name."""
+    if not policy_id:
+        return {}
+    data = ng(
+        """query($a:Int!,$p:ID){actor{account(id:$a){alerts{nrqlConditionsSearch(searchCriteria:{policyId:$p}){nrqlConditions{id name}}}}}}""",
+        {"a": ng.account, "p": policy_id},
+    )
+    return {c["name"]: c["id"] for c in data["actor"]["account"]["alerts"]["nrqlConditionsSearch"]["nrqlConditions"]}
+
+
+def print_tfvars(ng: NerdGraph) -> None:
+    """Prints terraform.tfvars lines that make Terraform adopt the existing policy and conditions."""
+    policy_id = find_policy(ng)
+    ids = find_conditions(ng, policy_id)
+    known = {c["key"]: ids[c["name"]] for c in CONDITIONS if c["name"] in ids}
+    print(f"existing_policy_id = {json.dumps(policy_id)}")
+    print("existing_condition_ids = " + json.dumps(known, indent=2).replace('": "', '" = "').replace('",\n', '"\n'))
+
+
 def ensure_conditions(ng: NerdGraph, policy_id: str | None) -> None:
-    existing = {}
-    if policy_id:
-        data = ng(
-            """query($a:Int!,$p:ID){actor{account(id:$a){alerts{nrqlConditionsSearch(searchCriteria:{policyId:$p}){nrqlConditions{id name}}}}}}""",
-            {"a": ng.account, "p": policy_id},
-        )
-        existing = {c["name"]: c["id"] for c in data["actor"]["account"]["alerts"]["nrqlConditionsSearch"]["nrqlConditions"]}
+    existing = find_conditions(ng, policy_id)
     for c in CONDITIONS:
         cond = condition_input(c)
         if c["name"] in existing:
@@ -230,7 +147,22 @@ PAYLOAD_TEMPLATE = """{
 }"""
 
 
+WORKFLOW = "Stashly -> AI Ops Agent"
+
+
+def workflow_exists(ng: NerdGraph) -> bool:
+    data = ng(
+        """query($a:Int!,$n:String){actor{account(id:$a){aiWorkflows{workflows(filters:{name:$n}){entities{id name}}}}}}""",
+        {"a": ng.account, "n": WORKFLOW},
+    )
+    return any(w["name"] == WORKFLOW for w in data["actor"]["account"]["aiWorkflows"]["workflows"]["entities"])
+
+
 def ensure_webhook_workflow(ng: NerdGraph, policy_id: str | None, agent_url: str, token: str) -> None:
+    # Creating again would add a second webhook, so every alert would reach the agent twice.
+    if workflow_exists(ng):
+        print("exists, left unchanged:", WORKFLOW, "(delete it in New Relic first to change its URL or token)")
+        return
     dest = ng(
         """mutation($a:Int!,$d:AiNotificationsDestinationInput!){aiNotificationsCreateDestination(accountId:$a,destination:$d){destination{id}}}""",
         {
@@ -268,7 +200,7 @@ def ensure_webhook_workflow(ng: NerdGraph, policy_id: str | None, agent_url: str
         {
             "a": ng.account,
             "w": {
-                "name": "Stashly -> AI Ops Agent",
+                "name": WORKFLOW,
                 "workflowEnabled": True,
                 "destinationsEnabled": True,
                 "mutingRulesHandling": "DONT_NOTIFY_FULLY_MUTED_ISSUES",
@@ -279,7 +211,8 @@ def ensure_webhook_workflow(ng: NerdGraph, policy_id: str | None, agent_url: str
                         {"attribute": "labels.policyIds", "operator": "EXACTLY_MATCHES", "values": [str(policy_id or "DRY")]}
                     ],
                 },
-                "destinationConfigurations": [{"channelId": chan_id}],
+                # Only when an issue opens. A "closed" notice after the dedup window would be investigated as new.
+                "destinationConfigurations": [{"channelId": chan_id, "notificationTriggers": ["ACTIVATED"]}],
             },
         },
         mutate=True,
@@ -294,6 +227,9 @@ def main() -> int:
         print("Set NEW_RELIC_USER_KEY and NEW_RELIC_ACCOUNT_ID")
         return 2
     ng = NerdGraph(key, int(account), dry)
+    if "--print-tfvars" in sys.argv:
+        print_tfvars(ng)
+        return 0
     policy_id = ensure_policy(ng)
     ensure_conditions(ng, policy_id)
     if os.environ.get("AGENT_URL") and os.environ.get("WEBHOOK_TOKEN"):
