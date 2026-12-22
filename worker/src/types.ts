@@ -21,8 +21,29 @@ export interface Env {
   JIRA_API_TOKEN?: string
   JIRA_PROJECT_KEY?: string
   JIRA_ISSUE_TYPE?: string
-  // Inbound webhook shared secret (header X-Webhook-Token); empty = open
+  // Inbound webhook shared secret (header X-Webhook-Token). Unset = webhooks
+  // are refused, unless ALLOW_UNAUTHENTICATED_WEBHOOKS is 'true' (local dev).
   WEBHOOK_TOKEN?: string
+  ALLOW_UNAUTHENTICATED_WEBHOOKS?: string
+  // Tracing (OpenTelemetry). No endpoint = spans are not exported.
+  ENVIRONMENT?: string
+  OTEL_EXPORTER_OTLP_ENDPOINT?: string
+  OTEL_EXPORTER_OTLP_HEADERS?: string
+  OTEL_TRACES_SAMPLER_ARG?: string
+  // Base URLs, overridden only by integration tests
+  GEMINI_API_URL?: string
+  GITHUB_API_URL?: string
+  CLOUDFLARE_API_URL?: string
+  // Remediation: off (default) | dry_run | live
+  REMEDIATION_MODE?: string
+  REMEDIATION_AUTO_APPROVE_LOW_RISK?: string
+  APPROVAL_TOKEN?: string
+  // Write-scoped credentials, separate from the read-only evidence ones
+  REMEDIATION_GITHUB_TOKEN?: string
+  REMEDIATION_CLOUDFLARE_TOKEN?: string
+  CLOUDFLARE_ACCOUNT_ID?: string
+  // Durable Object holding remediation plans and their audit log
+  REMEDIATION?: DurableObjectNamespace
   // Guardrails
   AUTO_RESOLVE_MAX_SEVERITY?: string
   AUTO_RESOLVE_MIN_CONFIDENCE?: string
@@ -67,5 +88,9 @@ export interface TriageResult {
   decision_reason: string
   jira_issue_key?: string
   github_issue_url?: string
+  trace_id?: string
+  /** True when the AI could not answer and a human got the raw evidence instead. */
+  degraded?: boolean
+  remediation?: { plan_id: string; action: string; risk: string; status: string; detail: string }
   skipped: string[]
 }

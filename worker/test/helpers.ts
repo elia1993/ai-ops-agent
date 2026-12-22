@@ -10,6 +10,7 @@ export const ENV: Env = {
   JIRA_EMAIL: 'ops@example.com',
   JIRA_API_TOKEN: 'test-jira',
   JIRA_PROJECT_KEY: 'KAN',
+  ALLOW_UNAUTHENTICATED_WEBHOOKS: 'true',
 }
 export const settings = (over: Partial<Env> = {}) => settingsFrom({ ...ENV, ...over })
 
@@ -19,6 +20,7 @@ export function fakeKV(): KVNamespace {
   return {
     get: async (k: string) => store.get(k) ?? null,
     put: async (k: string, v: string) => void store.set(k, v),
+    delete: async (k: string) => void store.delete(k),
   } as unknown as KVNamespace
 }
 

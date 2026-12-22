@@ -9,3 +9,13 @@ JIRA_EMAIL=
 JIRA_API_TOKEN=
 JIRA_PROJECT_KEY=KAN
 WEBHOOK_TOKEN=
+# Local only: accept webhooks without a token. Never set this in production.
+ALLOW_UNAUTHENTICATED_WEBHOOKS=true
+# Tracing (optional), e.g. http://127.0.0.1:4318 with the collector from ../k8s
+OTEL_EXPORTER_OTLP_ENDPOINT=
+OTEL_EXPORTER_OTLP_HEADERS=
+# Remediation (optional). APPROVAL_TOKEN must differ from WEBHOOK_TOKEN.
+APPROVAL_TOKEN=
+REMEDIATION_GITHUB_TOKEN=
+REMEDIATION_CLOUDFLARE_TOKEN=
+CLOUDFLARE_ACCOUNT_ID=
