@@ -30,8 +30,8 @@ model) decide what happens, and opens a Jira ticket with all the evidence, usual
 
 | Part | Evidence | Not done |
 | --- | --- | --- |
-| Monitoring, alerts, dashboards, triage → Jira | **In production** (version 3.0) | |
-| Reliability fixes, tracing (3.1) | Unit tests, and the real Workers runtime with stub services | Production traffic |
+| Monitoring, alerts, dashboards, triage → Jira | **In production** since version 3.0; real alerts handled (e.g. KAN-13) | |
+| Reliability fixes, tracing (3.1) | **Deployed to production** on 22 Dec 2026. Unit tests, and the real Workers runtime with stub services | No real alert handled by 3.1 yet |
 | Trace export | A real collector and Jaeger, in CI | Sending to New Relic |
 | Kubernetes collector | A real kind cluster on every PR | No permanent cluster |
 | Terraform | Validated and tested with mocked providers | Never applied to an account |
