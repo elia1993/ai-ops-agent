@@ -1,0 +1,11 @@
+# cp terraform.tfvars.example terraform.tfvars   (git-ignored; no secrets in it)
+# The token goes in the environment: export TF_VAR_webhook_token=...
+cloudflare_account_id = "00000000000000000000000000000000"
+newrelic_account_id   = 8797184
+agent_url             = "https://ai-ops-agent.<subdomain>.workers.dev"
+
+# Adopt what already runs. Without these, Terraform creates a second copy.
+existing_kv_namespace_id = "a7a653545837483d82dda12be3943fb1"
+# paste the output of: python newrelic/alerts.py --print-tfvars
+# existing_policy_id     = "..."
+# existing_condition_ids = { "web-ai-failures" = "..." }

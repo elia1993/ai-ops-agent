@@ -23,3 +23,12 @@ env/
 node_modules/
 .wrangler/
 .dev.vars
+dist/
+
+# Terraform: state holds the webhook token
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
