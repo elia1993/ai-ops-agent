@@ -17,10 +17,13 @@ export function quote(value: string): string {
 export function queriesFor(alert: Alert): Record<string, string> {
   const svc = quote(alert.service)
   return {
-    'Error logs (last 30 min)': `SELECT timestamp, message, event, stage, \`error.class\`, \`error.message\`, kind, feature, target, op, code, type, app_version FROM Log WHERE \`service.name\` = ${svc} AND level = 'error' ${WINDOW} LIMIT 20`,
+    'Error logs (last 30 min)': `SELECT timestamp, message, event, stage, \`error.class\`, \`error.message\`, kind, feature, target, op, code, type, origin, frame, status, app_version FROM Log WHERE \`service.name\` = ${svc} AND level = 'error' ${WINDOW} LIMIT 20`,
     'Error counts by kind (last 30 min)': `SELECT count(*) FROM Log WHERE \`service.name\` = ${svc} AND level = 'error' FACET event, kind ${WINDOW} LIMIT 10`,
     'Latest run summaries': `SELECT timestamp, users_processed, notifications_sent, dead_tokens, send_failures, save_failures, duration_s FROM Log WHERE \`service.name\` = ${svc} AND event = 'alert_run_summary' SINCE 2 days ago LIMIT 5`,
     'AI latency and fallbacks (last 30 min)': `SELECT count(*), average(ms), percentage(count(*), WHERE fallback IS TRUE) FROM Log WHERE \`service.name\` = ${svc} AND event = 'ai_reply' FACET feature ${WINDOW}`,
+    // Slow-query and CPU alerts fire on info-level events, which "Error logs" never shows.
+    'Database latency by collection (last 30 min)': `SELECT count(*), percentile(ms, 95), max(ms), max(p95_ms), max(max_ms) FROM Log WHERE \`service.name\` = ${svc} AND event IN ('db_query', 'db_slow_query', 'db_query_summary') FACET target, op ${WINDOW} LIMIT 10`,
+    'Job CPU and memory (last runs)': `SELECT timestamp, cpu_pct, cpu_seconds, max_rss_mb, wall_seconds FROM Log WHERE \`service.name\` = ${svc} AND event = 'job_resources' SINCE 2 days ago LIMIT 5`,
   }
 }
 

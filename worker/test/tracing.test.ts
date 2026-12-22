@@ -3,6 +3,9 @@ import { investigate } from '../src/pipeline'
 import { parseHeaders, parseTraceparent, safeAttributes, Tracing, withSpan } from '../src/tracing'
 import type { Alert, Env } from '../src/types'
 import { jsonResponse, mockFetch, settings } from './helpers'
+import { queriesFor } from '../src/evidence/newrelic'
+// one NerdGraph call per evidence query
+const QUERIES = Object.keys(queriesFor({ service: 's', error_message: '', severity: '', source: '' })).length
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -39,7 +42,7 @@ describe('incident trace', () => {
     expect(by('generate_content gemini-flash-lite-latest').parentSpanId).toBe(by('analysis').spanId)
     expect(by('POST jira').parentSpanId).toBe(by('ticket.create').spanId)
     // parallel collectors keep their own children
-    expect(spans.filter((s) => s.name === 'POST newrelic' && s.parentSpanId === by('evidence.newrelic').spanId)).toHaveLength(4)
+    expect(spans.filter((s) => s.name === 'POST newrelic' && s.parentSpanId === by('evidence.newrelic').spanId)).toHaveLength(QUERIES)
   })
 
   it('never exports alert text, evidence, prompts, answers or keys', async () => {

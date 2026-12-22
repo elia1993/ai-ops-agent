@@ -23,7 +23,7 @@ model) decide what happens, and opens a Jira ticket with all the evidence, usual
 | **Instrumented** | Website (every Firestore call, every outside API), the push-notification job (Firestore, FCM, CPU, memory), and the agent itself (Gemini, New Relic, GitHub, Jira latency) |
 | **Incident response** | New Relic alert → webhook → AI Ops Agent → evidence (NRQL + GitHub) → Gemini root cause → policy → Jira, fully automatic |
 | **Real result** | Monitoring found a repeated-read pattern; the fix cut spot-page database calls **45 %** and database time **50 %** (measured before/after) |
-| **Delivery** | Every merge: CI (type check, tests, lint), then Cloudflare builds, re-tests and deploys automatically. 82 agent tests, a run in the real Workers runtime, a real Kubernetes cluster and Terraform tests on every PR |
+| **Delivery** | Every merge: CI (type check, tests, lint), then Cloudflare builds, re-tests and deploys automatically. 84 agent tests, a run in the real Workers runtime, a real Kubernetes cluster and Terraform tests on every PR |
 | **Cost** | $0: Cloudflare Workers, New Relic, Gemini and Jira free tiers |
 
 ## What is real, and how it was tested
@@ -116,7 +116,7 @@ knows which logs and repository to investigate.
 | AI | `[stashly-web] AI slow (backup model used a lot)` | > 50 % of answers needed the backup model in 30 min | warning |
 | Frontend | `[stashly-web] JavaScript errors spike` | > 20 uncaught errors in 15 min | warning |
 | Database | `[stashly-web] Database errors` | > 5 failed Firestore calls in 10 min | critical |
-| Mobile app | `[stashly-android] Database errors` | any failed Firestore call in the Android app (15 min) | critical |
+| Mobile app | `[stashly-android] Database errors` | a failed Firestore call in the Android app: location deletion, or any uncaught Firestore error (15 min) | critical |
 | Mobile app | `[stashly-android] App errors spike` | > 5 unexpected app errors in 15 min | warning |
 | Database | `[stashly-web] Slow database queries` | Firestore p95 > 1 s for 15 min | warning |
 | Network | `[stashly-web] Outside services failing` | > 10 timeouts / 5xx / 429 from outside APIs in 15 min | warning |
@@ -164,7 +164,7 @@ The website sends through a Cloudflare Pages Function, so the New Relic key neve
 flowchart LR
     subgraph Stashly["Stashly (monitored system)"]
         W["Website<br/>React on Cloudflare Pages<br/>Firestore + API timings"] -->|"/api/telemetry<br/>(Pages Function)"| NRL
-        J["Expiry-alert job<br/>GitHub Actions, 4x/day<br/>Firestore, FCM, CPU, memory"] -->|Log API| NRL
+        J["Expiry-alert job<br/>GitHub Actions cron<br/>Firestore, FCM, CPU, memory"] -->|Log API| NRL
     end
 
     NRL[("New Relic<br/>Logs (EU)")] --> NRA["12 alert conditions<br/>(alerts as code)"]
@@ -305,7 +305,7 @@ full `TriageResult` (`status`, `analysis`, `evidence`, `decision_reason`, `jira_
 
 ```bash
 cd worker
-npm run typecheck && npx vitest run      # 82 offline tests
+npm run typecheck && npx vitest run      # 84 offline tests
 npm run test:integration                 # the agent in the real Workers runtime (about 40 s)
 npm run eval                             # AI evaluation with the rule-based analyser
 cd .. && pytest && ruff check newrelic grafana tests     # alert rules + dashboard tools

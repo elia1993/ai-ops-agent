@@ -3,6 +3,9 @@ import { buildPrompt, toAnalysis } from '../src/analyzer'
 import worker, { alertFromNewRelic, safeEqual } from '../src/index'
 import type { Env } from '../src/types'
 import { ENV, fakeKV, jsonResponse, mockFetch } from './helpers'
+import { queriesFor } from '../src/evidence/newrelic'
+// one NerdGraph call per evidence query
+const QUERIES = Object.keys(queriesFor({ service: 's', error_message: '', severity: '', source: '' })).length
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -151,7 +154,7 @@ describe('dependency telemetry', () => {
     const deps = logs.filter((l) => String(l.event).startsWith('dependency'))
     const targets = new Set(deps.map((d) => d.target))
     for (const t of ['newrelic', 'github', 'gemini', 'jira']) expect(targets).toContain(t)
-    expect(deps.filter((d) => d.target === 'newrelic')).toHaveLength(4)
+    expect(deps.filter((d) => d.target === 'newrelic')).toHaveLength(QUERIES)
     const gh = deps.find((d) => d.target === 'github')!
     expect([gh.event, gh.status, gh.level]).toEqual(['dependency_error', 503, 'error'])
     expect(deps.every((d) => typeof d.ms === 'number')).toBe(true)

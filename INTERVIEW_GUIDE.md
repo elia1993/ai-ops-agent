@@ -200,7 +200,7 @@ move meant rewriting Python → TypeScript; the design and tests carried over on
 ### Delivery
 
 **How is it tested?**
-82 offline tests, plus the agent in the real Workers runtime and a real Kubernetes cluster in CI. In the offline
+84 offline tests, plus the agent in the real Workers runtime and a real Kubernetes cluster in CI. In the offline
 tests every `fetch` (Gemini, NerdGraph, GitHub, Jira) is faked, including an NRQL
 injection attempt, a failing query, the full end-to-end flow with dedup, webhook auth and the
 alert-rule definitions. CI runs type checks, tests, a Worker bundle and the Python tools on every PR
@@ -252,7 +252,7 @@ a real incident. And the GitHub evidence is "recent commits", not a diff analysi
 | Fact | Value |
 | --- | --- |
 | Alert rules | 12, for 3 services, one of them loss of signal |
-| Tests | 82 agent, 12 Python, 8 Terraform runs, plus the runtime and cluster tests |
+| Tests | 84 agent, 12 Python, 8 Terraform runs, plus the runtime and cluster tests |
 | Evaluation | 24 scenarios; rules without AI: 25 % root cause |
 | Trace of one incident with a fix | about 20 spans |
 | Dashboard | 2 pages, 27 panels (Overview + Infrastructure: database, compute, network) |

@@ -90,4 +90,11 @@ describe('webhook hardening', () => {
   it('still maps New Relic payloads', () => {
     expect(alertFromNewRelic({ conditionName: '[stashly-web] AI failures' }).service).toBe('stashly-web')
   })
+  it('refuses New Relic payloads with nothing to investigate', async () => {
+    expect(() => alertFromNewRelic({ issueId: 'x' })).toThrow('conditionName or title')
+    expect(() => alertFromNewRelic([] as unknown as Record<string, unknown>)).toThrow('JSON object')
+    const nr = await worker.fetch(new Request('https://a.test/webhook/newrelic', { method: 'POST', body: '{}' }), ENV, ctx)
+    expect(nr.status).toBe(400)
+    expect(alertFromNewRelic({ title: '[stashly-android] Database errors' }).service).toBe('stashly-android')
+  })
 })

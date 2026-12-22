@@ -131,7 +131,7 @@ minikube: `minikube start && kubectl apply -k k8s/overlays/local`.
 
 | Job | Proves |
 | --- | --- |
-| Agent | Types, 82 unit tests, bundle, the agent in the real Workers runtime, evaluation gate |
+| Agent | Types, 84 unit tests, bundle, the agent in the real Workers runtime, evaluation gate |
 | Terraform | Format, both environments valid, 8 test runs with mocked providers |
 | Kubernetes | Schemas, collector config, agent → collector → Jaeger in kind |
 | Python tools | Lint, 12 tests, dashboards up to date |
